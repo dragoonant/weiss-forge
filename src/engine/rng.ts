@@ -1,0 +1,19 @@
+/**
+ * Deterministic Mulberry32 PRNG for reproducible Weiß Schwarz shuffles and replays.
+ */
+export function nextRand(state: { rng: number }): number {
+  state.rng = (state.rng + 0x6d2b79f5) | 0;
+  let t = Math.imul(state.rng ^ (state.rng >>> 15), 1 | state.rng);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+export function shuffleInPlace<T>(arr: T[], state: { rng: number }): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand(state) * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}

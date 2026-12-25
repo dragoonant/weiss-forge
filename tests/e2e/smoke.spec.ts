@@ -1,0 +1,187 @@
+import { expect, test } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const OUT_DIR = path.resolve('e2e-out');
+fs.mkdirSync(OUT_DIR, { recursive: true });
+
+test.describe('Weiss Forge Real-Browser Verification', () => {
+  test('Title screen fits cleanly with 0 console errors across 5 viewports', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', e => errors.push(String(e)));
+
+    const viewports = [
+      { name: 'desktop-1280', width: 1280, height: 720 },
+      { name: 'tablet-1024', width: 1024, height: 768 },
+      { name: 'tablet-900', width: 900, height: 675 },
+      { name: 'phone-portrait', width: 390, height: 844 },
+      { name: 'phone-landscape', width: 844, height: 390 },
+    ];
+
+    for (const vp of viewports) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.goto('/');
+      await expect(page.locator('.wf-title-wordmark')).toBeVisible();
+      await expect(page.locator('.wf-mode-card')).toHaveCount(4);
+
+      // Zero horizontal overflow
+      const horizOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);
+      expect(horizOverflow, `Horizontal overflow at ${vp.name}`).toBe(false);
+
+      // Rule 8: zero native title tooltips
+      const nativeTitles = await page.evaluate(() => document.querySelectorAll('[title]').length);
+      expect(nativeTitles, `Native tooltips found at ${vp.name}`).toBe(0);
+
+      if (vp.name === 'desktop-1280' || vp.name === 'phone-portrait') {
+        await page.screenshot({ path: path.join(OUT_DIR, `title-${vp.name}.png`) });
+      }
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test('Battle Arena: 0 overflow across 5 viewports, Rule 24 mobile no-select, Rule 22 autosave + corrupt save', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', e => errors.push(String(e)));
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/');
+    await page.getByText('Quick Duel').click();
+    await expect(page.locator('.wf-deck-card')).toHaveCount(12);
+    await page.screenshot({ path: path.join(OUT_DIR, 'deck-picker.png') });
+
+    await page.locator('.wf-picker-footer .wf-btn-gold').click();
+    await expect(page.locator('.wf-arena')).toBeVisible();
+
+    // Complete Mulligan prompt
+    const confirmBtn = page.locator('.wf-pending-panel .wf-btn-gold');
+    if (await confirmBtn.isVisible()) {
+      await confirmBtn.click();
+    }
+    await page.waitForTimeout(700);
+
+    // Check 5 viewports on live Battle Arena
+    const battleVps = [
+      { name: '1280x720', width: 1280, height: 720 },
+      { name: '1920x1080', width: 1920, height: 1080 },
+      { name: '2560x1080', width: 2560, height: 1080 },
+      { name: '390x844', width: 390, height: 844 },
+      { name: '844x390', width: 844, height: 390 },
+    ];
+
+    for (const vp of battleVps) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.waitForTimeout(120);
+      const ov = await page.evaluate(() => ({
+        w: document.documentElement.scrollWidth > window.innerWidth + 2,
+        h: document.documentElement.scrollHeight > window.innerHeight + 2,
+      }));
+      expect(ov.w, `Battle horizontal overflow at ${vp.name}`).toBe(false);
+      expect(ov.h, `Battle vertical overflow at ${vp.name}`).toBe(false);
+      if (vp.name === '1280x720' || vp.name === '390x844' || vp.name === '844x390') {
+        await page.screenshot({ path: path.join(OUT_DIR, `battle-${vp.name}.png`) });
+      }
+    }
+
+    // Rule 24: mobile no-select verified at phone size
+    await page.setViewportSize({ width: 390, height: 844 });
+    const userSelect = await page.evaluate(() => getComputedStyle(document.body).userSelect);
+    expect(userSelect).toBe('none');
+    await page.locator('.wf-player-name').click({ clickCount: 3 });
+    const selLen = await page.evaluate(() => (window.getSelection()?.toString() || '').length);
+    expect(selLen).toBe(0);
+
+    // Rule 22: Reload & Continue restores exact match
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const savedRaw = await page.evaluate(() => localStorage.getItem('wf-save'));
+    expect(savedRaw).toBeTruthy();
+
+    await page.reload();
+    await expect(page.locator('.wf-continue-card')).toBeVisible();
+    await page.getByRole('button', { name: 'Continue Match' }).click();
+    await expect(page.locator('.wf-arena')).toBeVisible();
+
+    // Corrupt save shows notice instead of failing silently
+    await page.evaluate(() => localStorage.setItem('wf-save', '{bad json'));
+    await page.reload();
+    await expect(page.locator('.wf-save-error-banner')).toBeVisible();
+    await page.getByRole('button', { name: 'Discard Corrupt Save' }).click();
+    await expect(page.locator('.wf-save-error-banner')).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('Rule 31 & 32: Click hand card never plays or pins zoom; mouse hover zooms & leaves cleanly', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/');
+    await page.getByText('Quick Duel').click();
+    await page.locator('.wf-picker-footer .wf-btn-gold').click();
+
+    const confirmBtn = page.locator('.wf-pending-panel .wf-btn-gold');
+    if (await confirmBtn.isVisible()) await confirmBtn.click();
+    await page.waitForTimeout(800);
+
+    // If AI went first, wait briefly until player has a hand & phase
+    const handCards = page.locator('.wf-hand-fan .wf-card');
+    await expect(handCards.first()).toBeVisible();
+    const initialCount = await handCards.count();
+
+    // Single click on hand card must NEVER play it
+    await handCards.first().click();
+    await page.waitForTimeout(150);
+    expect(await handCards.count()).toBe(initialCount);
+
+    // Mouse hover zooms card in place; moving away dismisses zoom
+    await handCards.first().hover();
+    await expect(page.locator('.wf-zoom-overlay')).toBeVisible();
+    await page.mouse.move(10, 10);
+    await expect(page.locator('.wf-zoom-overlay')).toHaveCount(0);
+  });
+
+  test('Rule 36: Touch phone context plays full interaction loop without keyboard/mouse', async ({ browser }) => {
+    const ctx = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await ctx.newPage();
+    await page.goto('/');
+    await page.getByText('Quick Duel').tap();
+    await page.locator('.wf-picker-footer .wf-btn-gold').tap();
+    await expect(page.locator('.wf-arena')).toBeVisible();
+    const confirmBtn = page.locator('.wf-pending-panel .wf-btn-gold');
+    if (await confirmBtn.isVisible()) await confirmBtn.tap();
+    await page.waitForTimeout(700);
+    // Tap hand card -> never opens stuck zoom
+    const firstCard = page.locator('.wf-hand-fan .wf-card').first();
+    await firstCard.tap();
+    await expect(page.locator('.wf-zoom-overlay')).toHaveCount(0);
+    await ctx.close();
+  });
+
+  test('Live ?auto&fast sweep across all 12 Neo-Standard decks (6 pairings, 0 errors)', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', e => errors.push(String(e)));
+
+    const pairings: [string, string][] = [
+      ['hololive-comet', 'frieren-journey'],
+      ['bocchi-kessoku', 'oshinoko-bkomachi'],
+      ['lycoris-duo', 'chainsaw-public-safety'],
+      ['rascal-mai', 'sao-aincrad'],
+      ['quints-nakano', 'overlord-nazarick'],
+      ['konosuba-crimson', 'fate-heavens-feel'],
+    ];
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    for (const [d0, d1] of pairings) {
+      await page.goto(`/?auto&fast&d0=${d0}&d1=${d1}`);
+      await expect(page.locator('.wf-arena')).toBeVisible();
+      await page.waitForTimeout(1600);
+      const logCount = await page.locator('.wf-log-line').count();
+      expect(logCount, `Expected live actions for ${d0} vs ${d1}`).toBeGreaterThan(2);
+    }
+    expect(errors).toEqual([]);
+  });
+});

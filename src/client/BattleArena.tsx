@@ -1,0 +1,933 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getCardDef } from '../data/index';
+import {
+  canDeclareAttack,
+  canPlayCharacter,
+  canPlayClimax,
+  canPlayEvent,
+  canUseAct,
+  effectivePower,
+  effectiveSoul,
+  opposingCenterSlot,
+  playerLevel,
+} from '../engine/index';
+import type {
+  CardInstance,
+  GameAction,
+  GameState,
+  GameView,
+  StageSlotIndex,
+} from '../engine/types';
+import { getPlaymatUrl } from './artManifest';
+import { BattleFxLayer } from './BattleFxLayer';
+import { CardFace, type ZoomRequest } from './CardFace';
+import { PendingModal, PileViewerModal } from './PendingModal';
+import { ColorOrb, SideBadge } from './WsIcon';
+
+export interface BattleArenaProps {
+  state: GameState;
+  gameView: GameView;
+  aiThinking: boolean;
+  fastMode?: boolean;
+  onAction: (action: GameAction) => void;
+  onZoomStart: (req: ZoomRequest) => void;
+  onZoomEnd: () => void;
+  onOpenHowTo: () => void;
+  onExitToTitle: () => void;
+  onToggleMute: () => void;
+  muted: boolean;
+  toast: string | null;
+  onShowToast: (msg: string) => void;
+}
+
+interface DragState {
+  cardUid: string;
+  cardId: string;
+  pointerId: number;
+  isTouch: boolean;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  active: boolean;
+}
+
+type PileViewTarget = {
+  title: string;
+  subtitle: string;
+  cards: CardInstance[];
+} | null;
+
+const PHASE_STEPS = ['CLOCK', 'MAIN', 'CLIMAX', 'ATTACK', 'END'] as const;
+
+function phaseStepIndex(phase: GameState['phase']): number {
+  if (phase === 'CLOCK') return 0;
+  if (phase === 'MAIN') return 1;
+  if (phase === 'CLIMAX') return 2;
+  if (phase.startsWith('ATTACK') || phase === 'ENCORE') return 3;
+  return 4;
+}
+
+export const BattleArena: React.FC<BattleArenaProps> = ({
+  state,
+  gameView,
+  aiThinking,
+  fastMode = false,
+  onAction,
+  onZoomStart,
+  onZoomEnd,
+  onOpenHowTo,
+  onExitToTitle,
+  onToggleMute,
+  muted,
+  toast,
+  onShowToast,
+}) => {
+  const [logOpen, setLogOpen] = useState(false);
+  const [pileViewer, setPileViewer] = useState<PileViewTarget>(null);
+  const [swapFrom, setSwapFrom] = useState<StageSlotIndex | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+
+  const me = gameView.players[0];
+  const opp = gameView.players[1];
+  const myTurn = gameView.activeSeat === 0 && !gameView.pending && gameView.winner === null;
+  const playmatUrl = getPlaymatUrl();
+
+  // Keyboard shortcut: L toggles Log Drawer, Escape closes overlays
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'l' || e.key === 'L') {
+        if (document.activeElement?.tagName === 'INPUT') return;
+        setLogOpen(v => !v);
+      } else if (e.key === 'Escape') {
+        setLogOpen(false);
+        setPileViewer(null);
+        setSwapFrom(null);
+        onZoomEnd();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onZoomEnd]);
+
+  // Reset swap highlight on phase/turn change
+  useEffect(() => {
+    setSwapFrom(null);
+  }, [gameView.phase, gameView.turn]);
+
+  // Compute playable status for each hand card
+  const handLegality = useMemo(() => {
+    const map = new Map<string, { ok: boolean; reason?: string; targets: string[] }>();
+    for (const h of me.hand) {
+      if ('hidden' in h) continue;
+      const def = getCardDef(h.cardId);
+      if (!myTurn) {
+        map.set(h.uid, { ok: false, reason: aiThinking ? 'Waiting for opponent...' : 'Not your action window.', targets: [] });
+        continue;
+      }
+      if (gameView.phase === 'CLOCK') {
+        map.set(h.uid, { ok: true, targets: ['clock'] });
+        continue;
+      }
+      if (gameView.phase === 'MAIN') {
+        if (def.type === 'Character') {
+          const chk = canPlayCharacter(state, 0, h.uid, 0);
+          if (chk.ok) map.set(h.uid, { ok: true, targets: ['stage-0', 'stage-1', 'stage-2', 'stage-3', 'stage-4'] });
+          else map.set(h.uid, { ok: false, reason: chk.reason, targets: [] });
+        } else if (def.type === 'Event') {
+          const chk = canPlayEvent(state, 0, h.uid);
+          map.set(h.uid, { ok: chk.ok, reason: chk.reason, targets: chk.ok ? ['stage-any'] : [] });
+        } else {
+          map.set(h.uid, { ok: false, reason: 'Climaxes are played during Climax Phase.', targets: [] });
+        }
+        continue;
+      }
+      if (gameView.phase === 'CLIMAX') {
+        if (def.type === 'Climax') {
+          const chk = canPlayClimax(state, 0, h.uid);
+          map.set(h.uid, { ok: chk.ok, reason: chk.reason, targets: chk.ok ? ['climax'] : [] });
+        } else {
+          map.set(h.uid, { ok: false, reason: 'Only Climax cards can be played in Climax Phase.', targets: [] });
+        }
+        continue;
+      }
+      map.set(h.uid, { ok: false, reason: `Cannot play hand cards during ${gameView.phase.replace('_', ' ')}.`, targets: [] });
+    }
+    return map;
+  }, [me.hand, myTurn, aiThinking, gameView.phase, state]);
+
+  // Rule 31: Drag-to-board only! Attach window listeners synchronously in pointerdown
+  const beginHandPointerDown = (e: React.PointerEvent, card: CardInstance) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const isTouch = e.pointerType !== 'mouse';
+    const threshold = isTouch ? 10 : 6;
+    const init: DragState = {
+      cardUid: card.uid,
+      cardId: card.cardId,
+      pointerId: e.pointerId,
+      isTouch,
+      startX: e.clientX,
+      startY: e.clientY,
+      x: e.clientX,
+      y: e.clientY,
+      active: false,
+    };
+    dragRef.current = init;
+
+    const handleMove = (ev: PointerEvent) => {
+      const cur = dragRef.current;
+      if (!cur || ev.pointerId !== cur.pointerId) return;
+      const dist = Math.hypot(ev.clientX - cur.startX, ev.clientY - cur.startY);
+      if (!cur.active && dist >= threshold) {
+        onZoomEnd();
+        const legal = handLegality.get(cur.cardUid);
+        if (!legal?.ok) {
+          onShowToast(legal?.reason ?? 'Cannot play this card right now.');
+          cleanup();
+          return;
+        }
+        cur.active = true;
+      }
+      if (cur.active) {
+        cur.x = ev.clientX;
+        cur.y = ev.clientY;
+        setDrag({ ...cur });
+      }
+    };
+
+    const handleUp = (ev: PointerEvent) => {
+      const cur = dragRef.current;
+      if (!cur || ev.pointerId !== cur.pointerId) return;
+      const wasActive = cur.active;
+      const dropX = ev.clientX;
+      const dropY = ev.clientY;
+      cleanup();
+
+      if (!wasActive) return;
+
+      // Resolve drop target via elementFromPoint
+      const el = document.elementFromPoint(dropX, dropY) as HTMLElement | null;
+      const zoneEl = el?.closest('[data-drop-zone]') as HTMLElement | null;
+      const handEl = el?.closest('[data-hand-tray]');
+      if (handEl) return; // Dropped back on hand -> cancel!
+
+      const zone = zoneEl?.dataset.dropZone;
+      const def = getCardDef(cur.cardId);
+
+      if (gameView.phase === 'CLOCK') {
+        if (zone === 'clock' || zone?.startsWith('stage') || zone === 'climax' || zone === 'arena') {
+          onAction({ type: 'CLOCK_CARD', seat: 0, cardUid: cur.cardUid });
+        }
+        return;
+      }
+
+      if (gameView.phase === 'CLIMAX' && def.type === 'Climax') {
+        if (zone === 'climax' || zone?.startsWith('stage') || zone === 'arena') {
+          onAction({ type: 'PLAY_CLIMAX', seat: 0, cardUid: cur.cardUid });
+        }
+        return;
+      }
+
+      if (gameView.phase === 'MAIN') {
+        if (def.type === 'Event') {
+          if (zone && zone !== 'hand') {
+            onAction({ type: 'PLAY_EVENT', seat: 0, cardUid: cur.cardUid });
+          }
+          return;
+        }
+        if (def.type === 'Character') {
+          if (zone && zone.startsWith('stage-')) {
+            const slotIdx = Number(zone.replace('stage-', '')) as StageSlotIndex;
+            onAction({ type: 'PLAY_CHARACTER', seat: 0, cardUid: cur.cardUid, slot: slotIdx, confirmOverplay: false });
+          } else if (zone === 'arena') {
+            // Dropped on battlefield -> pick nearest open slot
+            const openIdx = me.stage.findIndex(s => s === null);
+            if (openIdx >= 0) {
+              onAction({ type: 'PLAY_CHARACTER', seat: 0, cardUid: cur.cardUid, slot: openIdx as StageSlotIndex, confirmOverplay: false });
+            } else {
+              onShowToast('Stage is full — drag onto a specific character slot to replace it.');
+            }
+          }
+        }
+      }
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleUp);
+      dragRef.current = null;
+      setDrag(null);
+    };
+
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleUp);
+  };
+
+  // Phase advance button metadata (Hearthstone/Dual-Stage metallic orb)
+  const phaseButton = useMemo(() => {
+    if (gameView.winner !== null) return { label: 'Match Ended', disabled: true, jobsDone: false, act: null as GameAction | null };
+    if (!myTurn) return { label: aiThinking ? 'Opponent Turn...' : 'Resolve Prompt', disabled: true, jobsDone: false, act: null as GameAction | null };
+
+    if (gameView.phase === 'CLOCK') {
+      return { label: 'Skip Clock → Main', disabled: false, jobsDone: false, act: { type: 'SKIP_CLOCK', seat: 0 } as GameAction };
+    }
+    if (gameView.phase === 'MAIN') {
+      const anyHandPlayable = [...handLegality.values()].some(v => v.ok);
+      return { label: 'To Climax Phase', disabled: false, jobsDone: !anyHandPlayable, act: { type: 'ADVANCE_PHASE', seat: 0 } as GameAction };
+    }
+    if (gameView.phase === 'CLIMAX') {
+      const anyCx = [...handLegality.values()].some(v => v.ok);
+      return { label: 'To Attack Phase', disabled: false, jobsDone: !anyCx, act: { type: 'SKIP_CLIMAX', seat: 0 } as GameAction };
+    }
+    if (gameView.phase === 'ATTACK_DECLARE') {
+      const anyAtk = [0, 1, 2].some(
+        s =>
+          canDeclareAttack(state, 0, s as StageSlotIndex, 'DIRECT').ok ||
+          canDeclareAttack(state, 0, s as StageSlotIndex, 'FRONTAL').ok
+      );
+      return { label: anyAtk ? 'End Attack Phase' : 'End Turn → Encore', disabled: false, jobsDone: !anyAtk, act: { type: 'END_ATTACK_PHASE', seat: 0 } as GameAction };
+    }
+    return { label: 'Waiting...', disabled: true, jobsDone: false, act: null as GameAction | null };
+  }, [gameView.winner, gameView.phase, myTurn, aiThinking, handLegality, state]);
+
+  const activeDragDef = drag?.active ? getCardDef(drag.cardId) : null;
+  const phaseBannerText = useMemo(() => {
+    if (gameView.winner !== null) return gameView.winReason ?? 'Match complete';
+    if (gameView.pending) return gameView.pending.prompt;
+    if (!myTurn) return `${opp.name} is thinking...`;
+    if (gameView.phase === 'CLOCK') return 'Clock Phase: Drag 1 hand card to Clock to draw 2, or click Skip Clock.';
+    if (gameView.phase === 'MAIN') return swapFrom !== null ? 'Click another Stage slot to swap positions (or click same slot to cancel).' : 'Main Phase: Drag Characters onto any Stage slot, click a Stage char to swap, or use ACT.';
+    if (gameView.phase === 'CLIMAX') return 'Climax Phase: Drag 1 Climax card into Climax Area, or advance to Attack Phase.';
+    if (gameView.phase === 'ATTACK_DECLARE') return state.turn === 1 ? 'Attack Phase (Turn 1: Max 1 Attack): Choose Direct, Frontal, or Side on a STAND Center character.' : 'Attack Phase: Choose Direct, Frontal, or Side on your STAND Center Stage characters.';
+    return `Phase: ${gameView.phase}`;
+  }, [gameView, myTurn, opp.name, swapFrom, state.turn]);
+
+  // Opponent Center Stage visually mirrored [2, 1, 0] and Back Stage [4, 3] so facing slots align vertically!
+  const oppCenterOrder: StageSlotIndex[] = [2, 1, 0];
+  const oppBackOrder: StageSlotIndex[] = [4, 3];
+  const myCenterOrder: StageSlotIndex[] = [0, 1, 2];
+  const myBackOrder: StageSlotIndex[] = [3, 4];
+
+  const renderLevelClockTrack = (p: typeof me, seatIdx: 0 | 1) => {
+    const lvl = p.level.length;
+    const clk = p.clock.length;
+    const clockDropHighlight = seatIdx === 0 && drag?.active && gameView.phase === 'CLOCK';
+    return (
+      <div
+        className={`wf-gauge-panel wf-gauge-${p.side.toLowerCase()} ${clockDropHighlight ? 'is-drop-ready' : ''}`}
+        data-drop-zone={seatIdx === 0 ? 'clock' : undefined}
+        onClick={() =>
+          setPileViewer({
+            title: `${p.name}'s Clock & Level`,
+            subtitle: `Level ${lvl}/4 • Clock ${clk}/7 — Colors active for Level 1+, Events & Climaxes`,
+            cards: [...p.level, ...p.clock],
+          })
+        }
+      >
+        <div className="wf-gauge-row">
+          <span className="wf-gauge-label">LV</span>
+          <div className="wf-level-pips">
+            {[0, 1, 2].map(idx => {
+              const card = p.level[idx];
+              return (
+                <span key={idx} className={`wf-level-pip ${card ? 'is-filled' : ''}`}>
+                  {card ? <ColorOrb color={getCardDef(card.cardId).color} size={10} /> : null}
+                </span>
+              );
+            })}
+          </div>
+          <strong className="wf-gauge-num">{lvl}</strong>
+        </div>
+        <div className="wf-gauge-row">
+          <span className="wf-gauge-label">CLK</span>
+          <div className="wf-clock-pips">
+            {[0, 1, 2, 3, 4, 5, 6].map(idx => {
+              const card = p.clock[idx];
+              return (
+                <span key={idx} className={`wf-clock-pip ${card ? 'is-filled' : ''}`}>
+                  {card ? <ColorOrb color={getCardDef(card.cardId).color} size={7} /> : null}
+                </span>
+              );
+            })}
+          </div>
+          <strong className="wf-gauge-num">{clk}/7</strong>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      className="wf-arena"
+      data-drop-zone="arena"
+      style={
+        playmatUrl
+          ? { ['--wf-playmat-url' as string]: `url("${playmatUrl}")` }
+          : undefined
+      }
+    >
+      <div className="wf-arena-backdrop" />
+
+      {/* Top HUD Bar */}
+      <header className="wf-arena-topbar">
+        <div className="wf-player-chip">
+          <SideBadge side={opp.side} />
+          <span className="wf-player-name">{opp.name}</span>
+          <span className="wf-turn-pill">Turn {gameView.turn}</span>
+        </div>
+
+        {/* Opponent Arched Card Backs (Rule 30) */}
+        <div className="wf-opp-hand-strip" aria-label={`Opponent hand: ${opp.handCount} cards`}>
+          {opp.hand.map((c, idx) => (
+            <div key={c.uid} className="wf-card-back wf-opp-back" style={{ ['--i' as string]: idx }} />
+          ))}
+          <span className="wf-hand-count-tag">{opp.handCount} in hand</span>
+        </div>
+
+        <div className="wf-topbar-actions">
+          <button type="button" className="wf-icon-btn" onClick={() => setLogOpen(v => !v)}>
+            Log ({gameView.log.length})
+          </button>
+          <button type="button" className="wf-icon-btn" onClick={onToggleMute}>
+            {muted ? 'Unmute' : 'Sound'}
+          </button>
+          <button type="button" className="wf-icon-btn" onClick={onOpenHowTo}>
+            Rules
+          </button>
+          <button type="button" className="wf-icon-btn" onClick={onExitToTitle}>
+            Menu
+          </button>
+        </div>
+      </header>
+
+      {/* Main 3-Column Dual-Stage Tabletop */}
+      <main className="wf-table-grid">
+        {/* LEFT COLUMN: Gauges, Climax Areas & Memory */}
+        <aside className="wf-col-left">
+          {renderLevelClockTrack(opp, 1)}
+
+          <div className="wf-climax-box wf-opp-climax">
+            <span className="wf-zone-tag">Opp Climax</span>
+            {opp.climax ? (
+              <CardFace cardId={opp.climax.cardId} size="xs" onZoomStart={onZoomStart} onZoomEnd={onZoomEnd} />
+            ) : (
+              <div className="wf-slot-empty-mini">Climax</div>
+            )}
+          </div>
+
+          <div
+            className={`wf-climax-box wf-my-climax ${drag?.active && gameView.phase === 'CLIMAX' && activeDragDef?.type === 'Climax' ? 'is-drop-ready' : ''}`}
+            data-drop-zone="climax"
+          >
+            <span className="wf-zone-tag">Your Climax</span>
+            {me.climax ? (
+              <CardFace cardId={me.climax.cardId} size="xs" onZoomStart={onZoomStart} onZoomEnd={onZoomEnd} />
+            ) : (
+              <div className="wf-slot-empty-mini">{gameView.phase === 'CLIMAX' ? 'Drop CX' : 'Climax'}</div>
+            )}
+          </div>
+
+          {renderLevelClockTrack(me, 0)}
+        </aside>
+
+        {/* CENTER COLUMN: Mirrored Opponent Stage + Theater Divider + Player Stage */}
+        <section className="wf-col-stage">
+          {/* Opponent Back Stage [4, 3] */}
+          <div className="wf-stage-row wf-back-row wf-opp-row">
+            {oppBackOrder.map(slotIdx => {
+              const st = opp.stage[slotIdx];
+              return (
+                <div key={`opp-b-${slotIdx}`} className="wf-stage-slot wf-slot-back">
+                  {st ? (
+                    <CardFace
+                      cardId={st.card.cardId}
+                      size="sm"
+                      pose={st.pose}
+                      effectivePower={effectivePower(state, 1, slotIdx)}
+                      effectiveSoul={effectiveSoul(state, 1, slotIdx)}
+                      onZoomStart={onZoomStart}
+                      onZoomEnd={onZoomEnd}
+                    />
+                  ) : (
+                    <span className="wf-slot-ghost">Opp Back</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Opponent Center Stage [2, 1, 0] */}
+          <div className="wf-stage-row wf-center-row wf-opp-row">
+            {oppCenterOrder.map(slotIdx => {
+              const st = opp.stage[slotIdx];
+              const isTarget = gameView.combat && gameView.combat.attackerSeat === 0 && opposingCenterSlot(gameView.combat.attackerSlot) === slotIdx;
+              return (
+                <div key={`opp-c-${slotIdx}`} className={`wf-stage-slot wf-slot-center ${isTarget ? 'is-combat-target' : ''}`}>
+                  {st ? (
+                    <CardFace
+                      cardId={st.card.cardId}
+                      size="md"
+                      pose={st.pose}
+                      effectivePower={effectivePower(state, 1, slotIdx)}
+                      effectiveSoul={effectiveSoul(state, 1, slotIdx)}
+                      onZoomStart={onZoomStart}
+                      onZoomEnd={onZoomEnd}
+                    />
+                  ) : (
+                    <span className="wf-slot-ghost">Opp Center</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Dual-Stage Center Divider & Phase Stepper */}
+          <div className="wf-stage-divider">
+            <div className="wf-phase-strip">
+              {PHASE_STEPS.map((label, idx) => (
+                <span key={label} className={`wf-phase-chip ${phaseStepIndex(gameView.phase) === idx ? 'is-active' : ''}`}>
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div className="wf-hint-pill">{toast ?? phaseBannerText}</div>
+          </div>
+
+          {/* Player Center Stage [0, 1, 2] */}
+          <div className="wf-stage-row wf-center-row wf-my-row">
+            {myCenterOrder.map(slotIdx => {
+              const st = me.stage[slotIdx];
+              const isDropTarget = drag?.active && gameView.phase === 'MAIN' && activeDragDef?.type === 'Character';
+              const isSwapSel = swapFrom === slotIdx;
+              const canDirect = myTurn && gameView.phase === 'ATTACK_DECLARE' && canDeclareAttack(state, 0, slotIdx, 'DIRECT').ok;
+              const canFrontal = myTurn && gameView.phase === 'ATTACK_DECLARE' && canDeclareAttack(state, 0, slotIdx, 'FRONTAL').ok;
+              const canSide = myTurn && gameView.phase === 'ATTACK_DECLARE' && canDeclareAttack(state, 0, slotIdx, 'SIDE').ok;
+              const def = st ? getCardDef(st.card.cardId) : null;
+              const readyActs =
+                st && myTurn && gameView.phase === 'MAIN'
+                  ? (def?.act || [])
+                      .map((a, idx) => ({ a, idx }))
+                      .filter(x => x.a.kind !== 'backup' && canUseAct(state, 0, slotIdx, x.idx).ok)
+                  : [];
+
+              return (
+                <div
+                  key={`my-c-${slotIdx}`}
+                  data-drop-zone={`stage-${slotIdx}`}
+                  className={[
+                    'wf-stage-slot',
+                    'wf-slot-center',
+                    isDropTarget ? 'is-drop-ready' : '',
+                    isSwapSel ? 'is-swap-selected' : '',
+                    swapFrom !== null && swapFrom !== slotIdx ? 'is-swap-target' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => {
+                    if (!myTurn || gameView.phase !== 'MAIN') return;
+                    if (swapFrom === null) {
+                      if (st) setSwapFrom(slotIdx);
+                    } else if (swapFrom === slotIdx) {
+                      setSwapFrom(null);
+                    } else {
+                      onAction({ type: 'MOVE_STAGE', seat: 0, fromSlot: swapFrom, toSlot: slotIdx });
+                      setSwapFrom(null);
+                    }
+                  }}
+                >
+                  {st ? (
+                    <>
+                      <CardFace
+                        cardId={st.card.cardId}
+                        size="md"
+                        pose={st.pose}
+                        effectivePower={effectivePower(state, 0, slotIdx)}
+                        effectiveSoul={effectiveSoul(state, 0, slotIdx)}
+                        playable={canDirect || canFrontal || readyActs.length > 0}
+                        onZoomStart={onZoomStart}
+                        onZoomEnd={onZoomEnd}
+                      />
+                      {(canDirect || canFrontal || canSide) && (
+                        <div className="wf-inline-actions" onClick={e => e.stopPropagation()}>
+                          {canDirect && (
+                            <button
+                              type="button"
+                              className="wf-act-pill wf-act-direct"
+                              onClick={() => onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'DIRECT' })}
+                            >
+                              Direct (+1S)
+                            </button>
+                          )}
+                          {canFrontal && (
+                            <button
+                              type="button"
+                              className="wf-act-pill wf-act-frontal"
+                              onClick={() => onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'FRONTAL' })}
+                            >
+                              Frontal
+                            </button>
+                          )}
+                          {canSide && (
+                            <button
+                              type="button"
+                              className="wf-act-pill wf-act-side"
+                              onClick={() => onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'SIDE' })}
+                            >
+                              Side
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {readyActs.length > 0 && (
+                        <div className="wf-inline-actions" onClick={e => e.stopPropagation()}>
+                          {readyActs.map(({ a, idx }) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              className="wf-act-pill wf-act-ability"
+                              onClick={() => onAction({ type: 'USE_ACT', seat: 0, slot: slotIdx, actIndex: idx })}
+                            >
+                              {a.kind === 'brainstorm' ? 'Brainstorm' : 'ACT'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <span className="wf-slot-ghost">{isDropTarget ? 'Drop Here' : `Center ${slotIdx + 1}`}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Player Back Stage [3, 4] */}
+          <div className="wf-stage-row wf-back-row wf-my-row">
+            {myBackOrder.map(slotIdx => {
+              const st = me.stage[slotIdx];
+              const isDropTarget = drag?.active && gameView.phase === 'MAIN' && activeDragDef?.type === 'Character';
+              const isSwapSel = swapFrom === slotIdx;
+              const def = st ? getCardDef(st.card.cardId) : null;
+              const readyActs =
+                st && myTurn && gameView.phase === 'MAIN'
+                  ? (def?.act || [])
+                      .map((a, idx) => ({ a, idx }))
+                      .filter(x => x.a.kind !== 'backup' && canUseAct(state, 0, slotIdx, x.idx).ok)
+                  : [];
+
+              return (
+                <div
+                  key={`my-b-${slotIdx}`}
+                  data-drop-zone={`stage-${slotIdx}`}
+                  className={[
+                    'wf-stage-slot',
+                    'wf-slot-back',
+                    isDropTarget ? 'is-drop-ready' : '',
+                    isSwapSel ? 'is-swap-selected' : '',
+                    swapFrom !== null && swapFrom !== slotIdx ? 'is-swap-target' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => {
+                    if (!myTurn || gameView.phase !== 'MAIN') return;
+                    if (swapFrom === null) {
+                      if (st) setSwapFrom(slotIdx);
+                    } else if (swapFrom === slotIdx) {
+                      setSwapFrom(null);
+                    } else {
+                      onAction({ type: 'MOVE_STAGE', seat: 0, fromSlot: swapFrom, toSlot: slotIdx });
+                      setSwapFrom(null);
+                    }
+                  }}
+                >
+                  {st ? (
+                    <>
+                      <CardFace
+                        cardId={st.card.cardId}
+                        size="sm"
+                        pose={st.pose}
+                        effectivePower={effectivePower(state, 0, slotIdx)}
+                        effectiveSoul={effectiveSoul(state, 0, slotIdx)}
+                        playable={readyActs.length > 0}
+                        onZoomStart={onZoomStart}
+                        onZoomEnd={onZoomEnd}
+                      />
+                      {readyActs.length > 0 && (
+                        <div className="wf-inline-actions" onClick={e => e.stopPropagation()}>
+                          {readyActs.map(({ a, idx }) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              className="wf-act-pill wf-act-ability"
+                              onClick={() => onAction({ type: 'USE_ACT', seat: 0, slot: slotIdx, actIndex: idx })}
+                            >
+                              {a.kind === 'brainstorm' ? 'Brainstorm' : 'ACT'}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <span className="wf-slot-ghost">{isDropTarget ? 'Drop Support' : `Back ${slotIdx - 2}`}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* RIGHT COLUMN: Clickable Piles (Deck, WR, Stock, Memory) + Metallic Phase Orb */}
+        <aside className="wf-col-right">
+          {/* Opponent Piles */}
+          <div className="wf-pile-cluster">
+            <button
+              type="button"
+              className="wf-pile-tile"
+              onClick={() =>
+                onShowToast(`Opponent Deck: ${opp.deckCount} cards remaining (draw order hidden).`)
+              }
+            >
+              <span className="wf-pile-label">Opp Deck</span>
+              <strong className="wf-pile-count">{opp.deckCount}</strong>
+            </button>
+            <button
+              type="button"
+              className="wf-pile-tile"
+              onClick={() =>
+                setPileViewer({
+                  title: `${opp.name}'s Waiting Room`,
+                  subtitle: 'Ordered oldest to most recent.',
+                  cards: opp.waitingRoom,
+                })
+              }
+            >
+              <span className="wf-pile-label">Opp WR</span>
+              <strong className="wf-pile-count">{opp.waitingRoom.length}</strong>
+            </button>
+            <button
+              type="button"
+              className="wf-pile-tile"
+              onClick={() => onShowToast(`Opponent Stock: ${opp.stockCount} cards.`)}
+            >
+              <span className="wf-pile-label">Opp Stock</span>
+              <strong className="wf-pile-count">{opp.stockCount}</strong>
+            </button>
+            {opp.memory.length > 0 && (
+              <button
+                type="button"
+                className="wf-pile-tile"
+                onClick={() =>
+                  setPileViewer({
+                    title: `${opp.name}'s Memory`,
+                    subtitle: 'Cards exiled in Memory.',
+                    cards: opp.memory,
+                  })
+                }
+              >
+                <span className="wf-pile-label">Opp Mem</span>
+                <strong className="wf-pile-count">{opp.memory.length}</strong>
+              </button>
+            )}
+          </div>
+
+          {/* Tactile Metallic Phase / End-Turn Orb */}
+          <button
+            type="button"
+            className={`wf-phase-orb ${phaseButton.jobsDone ? 'is-jobs-done' : ''}`}
+            disabled={phaseButton.disabled}
+            onClick={() => phaseButton.act && onAction(phaseButton.act)}
+          >
+            <span className="wf-phase-orb-ring" />
+            <span className="wf-phase-orb-text">{phaseButton.label}</span>
+          </button>
+
+          {/* Player Piles (Rule 30: clickable sorted Deck, WR, Stock, Memory) */}
+          <div className="wf-pile-cluster">
+            <button
+              type="button"
+              className="wf-pile-tile wf-pile-gold"
+              onClick={() =>
+                setPileViewer({
+                  title: 'Your Deck (Sorted)',
+                  subtitle: 'Cards remaining in your deck, sorted so draw order remains secret.',
+                  cards: me.deckSorted,
+                })
+              }
+            >
+              <span className="wf-pile-label">Deck</span>
+              <strong className="wf-pile-count">{me.deckCount}</strong>
+            </button>
+            <button
+              type="button"
+              className="wf-pile-tile"
+              onClick={() =>
+                setPileViewer({
+                  title: 'Your Waiting Room',
+                  subtitle: 'Cards in discard order.',
+                  cards: me.waitingRoom,
+                })
+              }
+            >
+              <span className="wf-pile-label">Waiting Rm</span>
+              <strong className="wf-pile-count">{me.waitingRoom.length}</strong>
+            </button>
+            <button
+              type="button"
+              className="wf-pile-tile wf-pile-stock"
+              onClick={() =>
+                setPileViewer({
+                  title: 'Your Stock',
+                  subtitle: `Top card pays first. (${me.stockCount} Stock available)`,
+                  cards: me.stock.filter((c): c is CardInstance => !('hidden' in c)),
+                })
+              }
+            >
+              <span className="wf-pile-label">Stock</span>
+              <strong className="wf-pile-count">{me.stockCount}</strong>
+            </button>
+            <button
+              type="button"
+              className="wf-pile-tile"
+              onClick={() =>
+                setPileViewer({
+                  title: 'Your Memory',
+                  subtitle: 'Cards compressed in Memory.',
+                  cards: me.memory,
+                })
+              }
+            >
+              <span className="wf-pile-label">Memory</span>
+              <strong className="wf-pile-count">{me.memory.length}</strong>
+            </button>
+          </div>
+        </aside>
+      </main>
+
+      {/* BOTTOM TRAY: Centered Fanned Hand (Rule 30 & Rule 31) */}
+      <footer className="wf-hand-tray" data-hand-tray="true">
+        <div className="wf-hand-fan">
+          {me.hand.map((item, idx) => {
+            if ('hidden' in item) return null;
+            const legal = handLegality.get(item.uid);
+            const isDraggingThis = drag?.active && drag.cardUid === item.uid;
+            const total = me.hand.length;
+            const mid = (total - 1) / 2;
+            const offset = idx - mid;
+            const angle = Math.max(-14, Math.min(14, offset * 2.4));
+            const dropY = Math.abs(offset) * 2.5;
+            return (
+              <div
+                key={item.uid}
+                className={`wf-hand-card-wrap ${isDraggingThis ? 'is-dragging' : ''}`}
+                style={{
+                  ['--wf-fan-rot' as string]: `${angle}deg`,
+                  ['--wf-fan-y' as string]: `${dropY}px`,
+                  zIndex: idx + 1,
+                }}
+              >
+                <CardFace
+                  cardId={item.cardId}
+                  size="md"
+                  playable={!!legal?.ok}
+                  disabled={!legal?.ok && myTurn}
+                  onZoomStart={onZoomStart}
+                  onZoomEnd={onZoomEnd}
+                  onPointerDown={e => beginHandPointerDown(e, item)}
+                  onClick={() => {
+                    // Rule 31: never play on click/tap — show brief drag hint or whyNot!
+                    if (legal?.ok) {
+                      onShowToast('Drag card onto Stage, Clock, or Climax Area to play.');
+                    } else if (legal?.reason) {
+                      onShowToast(legal.reason);
+                    }
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </footer>
+
+      {/* Active Drag Ghost (offset upward on touch so finger doesn't hide card) */}
+      {drag?.active && (
+        <div
+          className="wf-drag-ghost"
+          style={{
+            left: drag.x,
+            top: drag.isTouch ? drag.y - 68 : drag.y - 20,
+          }}
+        >
+          <CardFace cardId={drag.cardId} size="md" playable />
+        </div>
+      )}
+
+      {/* Log-Driven Kinetic FX Layer (Rule 34) */}
+      <BattleFxLayer log={gameView.log} fastMode={fastMode} />
+
+      {/* Sliding Log Drawer (Rule 30 — never sits in middle of board) */}
+      <aside className={`wf-log-drawer ${logOpen ? 'is-open' : ''}`}>
+        <div className="wf-log-header">
+          <strong>Match Log</strong>
+          <button type="button" className="wf-icon-btn" onClick={() => setLogOpen(false)}>
+            Close
+          </button>
+        </div>
+        <div className="wf-log-scroll">
+          {gameView.log.slice(-120).map(entry => (
+            <div key={entry.seq} className={`wf-log-line wf-log-${entry.kind.toLowerCase()}`}>
+              <span className="wf-log-turn">T{entry.turn}</span>
+              <span>{entry.text}</span>
+            </div>
+          ))}
+        </div>
+      </aside>
+
+      {/* Pending Interactive Picker Modal (Rule 33) */}
+      {gameView.pending && gameView.pending.seat === 0 && (
+        <PendingModal
+          pending={gameView.pending}
+          onSubmit={choiceIds => onAction({ type: 'SUBMIT_PENDING', seat: 0, choiceIds })}
+          onZoomStart={onZoomStart}
+          onZoomEnd={onZoomEnd}
+        />
+      )}
+
+      {/* Open Information Pile Viewer */}
+      {pileViewer && (
+        <PileViewerModal
+          heading={pileViewer.title}
+          subtitle={pileViewer.subtitle}
+          cards={pileViewer.cards}
+          onClose={() => setPileViewer(null)}
+          onZoomStart={onZoomStart}
+          onZoomEnd={onZoomEnd}
+        />
+      )}
+
+      {/* Victory / Defeat Curtain Call Overlay */}
+      {gameView.winner !== null && (
+        <div className="wf-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="wf-modal-panel wf-victory-panel">
+            <div className="wf-modal-kicker">Curtain Call • Turn {gameView.turn}</div>
+            <h2 className={`wf-victory-title ${gameView.winner === 0 ? 'is-win' : 'is-loss'}`}>
+              {gameView.winner === 0 ? 'VICTORY — GRAND ENCORE!' : 'DEFEAT — LEVEL 4 REACHED'}
+            </h2>
+            <p className="wf-victory-sub">{gameView.winReason}</p>
+            <div className="wf-victory-summary">
+              <span>Your Level: {playerLevel(state.players[0])} ({state.players[0].clock.length}/7)</span>
+              <span>Opponent Level: {playerLevel(state.players[1])} ({state.players[1].clock.length}/7)</span>
+            </div>
+            <div className="wf-modal-footer">
+              <button type="button" className="wf-btn wf-btn-gold" onClick={onExitToTitle}>
+                Return to Stage Menu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
