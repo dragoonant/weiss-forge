@@ -56,10 +56,10 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
 
     // Complete Mulligan prompt
     const confirmBtn = page.locator('.wf-pending-panel .wf-btn-gold');
-    if (await confirmBtn.isVisible()) {
-      await confirmBtn.click();
-    }
-    await page.waitForTimeout(700);
+    await expect(confirmBtn).toBeVisible({ timeout: 5000 });
+    await confirmBtn.click();
+    await expect(page.locator('.wf-modal-backdrop')).toHaveCount(0, { timeout: 5000 });
+    await page.waitForTimeout(300);
 
     // Check 5 viewports on live Battle Arena
     const battleVps = [
@@ -162,6 +162,44 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
     await firstCard.tap();
     await expect(page.locator('.wf-zoom-overlay')).toHaveCount(0);
     await ctx.close();
+  });
+
+  test('Interactive Tutorial Mode launches cleanly, highlights zones & advances steps', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', err => errors.push(err.message));
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/');
+    await page.getByText('Interactive Tutorial').click();
+
+    // Step 1: Opening Hand & Mulligan guide visible above modal
+    const coach = page.locator('.wf-tut-coach');
+    await expect(coach).toBeVisible();
+    await expect(coach).toHaveAttribute('data-tutorial-step', '1');
+    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-step1.png') });
+
+    // Confirm Mulligan -> advances automatically to Step 2 (Clock Phase) with Clock beacon
+    const confirmBtn = page.locator('.wf-pending-panel .wf-btn-gold');
+    await expect(confirmBtn).toBeVisible({ timeout: 5000 });
+    await confirmBtn.click();
+    await expect(coach).toHaveAttribute('data-tutorial-step', '2');
+    await expect(page.locator('.wf-gauge-panel.wf-tut-beacon')).toBeVisible();
+    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-step2.png') });
+
+    // Skip Clock -> advances automatically to Step 3 (Center Stage) with Center slot beacons
+    await page.locator('.wf-phase-orb').click();
+    await expect(coach).toHaveAttribute('data-tutorial-step', '3');
+    await expect(page.locator('.wf-slot-center.wf-tut-beacon').first()).toBeVisible();
+
+    // Hide & reopen coach works cleanly
+    await page.getByRole('button', { name: 'Hide' }).click();
+    await expect(page.locator('.wf-tut-reopen-btn')).toBeVisible();
+    await page.locator('.wf-tut-reopen-btn').click();
+    await expect(coach).toBeVisible();
+
+    // Tutorial never overwrites wf-save
+    const saved = await page.evaluate(() => localStorage.getItem('wf-save'));
+    expect(saved).toBeNull();
+    expect(errors).toEqual([]);
   });
 
   test('Live ?auto&fast sweep across all 12 Neo-Standard decks (6 pairings, 0 errors)', async ({ page }) => {

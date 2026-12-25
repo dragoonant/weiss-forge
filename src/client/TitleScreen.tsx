@@ -13,6 +13,7 @@ export interface TitleScreenProps {
   onQuickDuel: () => void;
   onCupMode: () => void;
   onDeckBuilder: () => void;
+  onStartTutorial: () => void;
   onHowToPlay: () => void;
   onZoomStart: (req: ZoomRequest) => void;
   onZoomEnd: () => void;
@@ -32,6 +33,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onQuickDuel,
   onCupMode,
   onDeckBuilder,
+  onStartTutorial,
   onHowToPlay,
   onZoomStart,
   onZoomEnd,
@@ -169,10 +171,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <strong>Deck Builder</strong>
               <p>Brew custom single-title 50-card lists with live 4-copy &amp; 8-Climax checks.</p>
             </button>
-            <button type="button" className="wf-mode-card wf-mode-prism" onClick={onHowToPlay}>
-              <span className="wf-mode-eyebrow">RULES &amp; CONTROLS</span>
-              <strong>How to Play</strong>
-              <p>Climax Cancel, Clock/Level Up, Triggers, Backup, and touch drag controls.</p>
+            <button type="button" className="wf-mode-card wf-mode-prism" onClick={onStartTutorial}>
+              <span className="wf-mode-eyebrow">GUIDED DUEL • NEW PLAYERS</span>
+              <strong>Interactive Tutorial</strong>
+              <p>Step-by-step live match teaching Clock, Stage, Climaxes, Triggers &amp; Cancel.</p>
             </button>
           </div>
 
@@ -192,7 +194,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
           <footer className="wf-title-footer">
             Unofficial, non-commercial Weiß Schwarz fan project by <strong>evilgouki</strong> •{' '}
-            <a href="./sounds.html" className="wf-footer-link">Audio Audition</a>
+            <button type="button" className="wf-footer-btn-link" onClick={onHowToPlay}>
+              Rules Reference
+            </button>{' '}
+            • <a href="./sounds.html" className="wf-footer-link">Audio Audition</a>
           </footer>
         </div>
 

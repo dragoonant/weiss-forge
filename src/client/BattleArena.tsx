@@ -22,6 +22,7 @@ import { getPlaymatUrl } from './artManifest';
 import { BattleFxLayer } from './BattleFxLayer';
 import { CardFace, type ZoomRequest } from './CardFace';
 import { PendingModal, PileViewerModal } from './PendingModal';
+import { computeTutorialLesson, TutorialCoach } from './TutorialCoach';
 import { ColorOrb, SideBadge } from './WsIcon';
 
 export interface BattleArenaProps {
@@ -29,6 +30,7 @@ export interface BattleArenaProps {
   gameView: GameView;
   aiThinking: boolean;
   fastMode?: boolean;
+  tutorialMode?: boolean;
   onAction: (action: GameAction) => void;
   onZoomStart: (req: ZoomRequest) => void;
   onZoomEnd: () => void;
@@ -73,6 +75,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   gameView,
   aiThinking,
   fastMode = false,
+  tutorialMode = false,
   onAction,
   onZoomStart,
   onZoomEnd,
@@ -93,6 +96,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const opp = gameView.players[1];
   const myTurn = gameView.activeSeat === 0 && !gameView.pending && gameView.winner === null;
   const playmatUrl = getPlaymatUrl();
+  const tutorialLesson = useMemo(
+    () => (tutorialMode ? computeTutorialLesson(gameView, state) : null),
+    [tutorialMode, gameView, state]
+  );
+  const tutHighlight = tutorialLesson?.highlight ?? null;
 
   // Keyboard shortcut: L toggles Log Drawer, Escape closes overlays
   useEffect(() => {
@@ -315,9 +323,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     const lvl = p.level.length;
     const clk = p.clock.length;
     const clockDropHighlight = seatIdx === 0 && drag?.active && gameView.phase === 'CLOCK';
+    const clockTutBeacon = seatIdx === 0 && tutHighlight === 'clock';
     return (
       <div
-        className={`wf-gauge-panel wf-gauge-${p.side.toLowerCase()} ${clockDropHighlight ? 'is-drop-ready' : ''}`}
+        className={`wf-gauge-panel wf-gauge-${p.side.toLowerCase()} ${clockDropHighlight ? 'is-drop-ready' : ''} ${clockTutBeacon ? 'wf-tut-beacon' : ''}`}
         data-drop-zone={seatIdx === 0 ? 'clock' : undefined}
         onClick={() =>
           setPileViewer({
@@ -419,7 +428,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           </div>
 
           <div
-            className={`wf-climax-box wf-my-climax ${drag?.active && gameView.phase === 'CLIMAX' && activeDragDef?.type === 'Climax' ? 'is-drop-ready' : ''}`}
+            className={`wf-climax-box wf-my-climax ${drag?.active && gameView.phase === 'CLIMAX' && activeDragDef?.type === 'Climax' ? 'is-drop-ready' : ''} ${tutHighlight === 'climax' ? 'wf-tut-beacon' : ''}`}
             data-drop-zone="climax"
           >
             <span className="wf-zone-tag">Your Climax</span>
@@ -521,6 +530,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     'wf-stage-slot',
                     'wf-slot-center',
                     isDropTarget ? 'is-drop-ready' : '',
+                    tutHighlight === 'center' && !st ? 'wf-tut-beacon' : '',
                     isSwapSel ? 'is-swap-selected' : '',
                     swapFrom !== null && swapFrom !== slotIdx ? 'is-swap-target' : '',
                   ]
@@ -555,7 +565,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                           {canDirect && (
                             <button
                               type="button"
-                              className="wf-act-pill wf-act-direct"
+                              className={`wf-act-pill wf-act-direct ${tutHighlight === 'attack' ? 'wf-tut-beacon' : ''}`}
                               onClick={() => onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'DIRECT' })}
                             >
                               Direct (+1S)
@@ -564,7 +574,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                           {canFrontal && (
                             <button
                               type="button"
-                              className="wf-act-pill wf-act-frontal"
+                              className={`wf-act-pill wf-act-frontal ${tutHighlight === 'attack' ? 'wf-tut-beacon' : ''}`}
                               onClick={() => onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'FRONTAL' })}
                             >
                               Frontal
@@ -626,6 +636,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     'wf-stage-slot',
                     'wf-slot-back',
                     isDropTarget ? 'is-drop-ready' : '',
+                    tutHighlight === 'back' && !st ? 'wf-tut-beacon' : '',
                     isSwapSel ? 'is-swap-selected' : '',
                     swapFrom !== null && swapFrom !== slotIdx ? 'is-swap-target' : '',
                   ]
@@ -736,7 +747,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           {/* Tactile Metallic Phase / End-Turn Orb */}
           <button
             type="button"
-            className={`wf-phase-orb ${phaseButton.jobsDone ? 'is-jobs-done' : ''}`}
+            className={`wf-phase-orb ${phaseButton.jobsDone ? 'is-jobs-done' : ''} ${tutHighlight === 'phase-orb' ? 'wf-tut-beacon' : ''}`}
             disabled={phaseButton.disabled}
             onClick={() => phaseButton.act && onAction(phaseButton.act)}
           >
@@ -884,6 +895,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           ))}
         </div>
       </aside>
+
+      {/* Guided Interactive Tutorial Coach */}
+      {tutorialLesson && (
+        <TutorialCoach lesson={tutorialLesson} onExitTutorial={onExitToTitle} />
+      )}
 
       {/* Pending Interactive Picker Modal (Rule 33) */}
       {gameView.pending && gameView.pending.seat === 0 && (

@@ -2107,3 +2107,187 @@ button {
   .wf-mode-card { padding: 8px 10px; }
   .wf-mode-card p { display: none; }
 }
+
+/* ============================================================================
+ * INTERACTIVE TUTORIAL COACH & BEACONS
+ * ============================================================================ */
+
+.wf-footer-btn-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--wf-gold);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.wf-footer-btn-link:hover {
+  color: var(--wf-weiss);
+}
+
+.wf-howto-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wf-btn-prism {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.36), rgba(230, 198, 124, 0.34));
+  border: 1px solid rgba(230, 198, 124, 0.65);
+  color: var(--wf-weiss);
+}
+.wf-btn-prism:hover {
+  filter: brightness(1.12);
+}
+
+.wf-tut-coach {
+  position: fixed;
+  top: 50px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 82;
+  width: min(560px, calc(100dvw - 24px));
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: linear-gradient(155deg, rgba(24, 18, 40, 0.96), rgba(14, 11, 24, 0.96));
+  border: 1.5px solid rgba(230, 198, 124, 0.78);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58), 0 0 24px rgba(230, 198, 124, 0.22);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.wf-tut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-tut-badge {
+  font-family: var(--wf-font-num);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--wf-gold);
+  text-transform: uppercase;
+}
+
+.wf-tut-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wf-tut-mini-btn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--wf-weiss);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.wf-tut-mini-btn:hover {
+  border-color: var(--wf-gold);
+}
+
+.wf-tut-title {
+  margin: 0;
+  font-family: var(--wf-font-display);
+  font-size: 18px;
+  line-height: 1.15;
+  color: var(--wf-weiss);
+}
+
+.wf-tut-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.42;
+  color: #e6dfd0;
+}
+
+.wf-tut-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.wf-tut-action-hint {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.wf-tut-dots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.wf-tut-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.wf-tut-dot.is-done {
+  background: #34d399;
+}
+.wf-tut-dot.is-now {
+  width: 14px;
+  background: var(--wf-gold);
+  box-shadow: 0 0 8px rgba(230, 198, 124, 0.8);
+}
+
+.wf-tut-pill-wrap {
+  position: fixed;
+  top: 50px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 82;
+}
+
+.wf-tut-reopen-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(230, 198, 124, 0.72);
+  background: rgba(20, 15, 34, 0.92);
+  color: var(--wf-gold);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes wfTutBeaconPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.9), 0 0 18px rgba(230, 198, 124, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(253, 224, 71, 1), 0 0 30px rgba(253, 224, 71, 0.85);
+  }
+}
+
+.wf-tut-beacon {
+  border-color: #fde047 !important;
+  animation: wfTutBeaconPulse 1.3s ease-in-out infinite;
+}
+
+@media (max-width: 600px) {
+  .wf-tut-coach {
+    top: 42px;
+    padding: 8px 10px;
+    gap: 3px;
+  }
+  .wf-tut-title { font-size: 15px; }
+  .wf-tut-body { font-size: 11px; line-height: 1.35; }
+  .wf-tut-action-hint { font-size: 10px; }
+}

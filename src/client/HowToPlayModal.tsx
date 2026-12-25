@@ -1,6 +1,9 @@
 import React from 'react';
 
-export const HowToPlayModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
+export const HowToPlayModal: React.FC<{
+  onClose: () => void;
+  onStartTutorial?: () => void;
+}> = ({ onClose, onStartTutorial }) => (
   <div className="wf-modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
     <div className="wf-modal-panel wf-howto-panel" onClick={e => e.stopPropagation()}>
       <div className="wf-modal-header">
@@ -8,9 +11,16 @@ export const HowToPlayModal: React.FC<{ onClose: () => void }> = ({ onClose }) =
           <div className="wf-modal-kicker">Weiß Schwarz Field Manual</div>
           <h3 className="wf-modal-title">How to Play Weiss Forge</h3>
         </div>
-        <button type="button" className="wf-btn wf-btn-gold" onClick={onClose}>
-          Close
-        </button>
+        <div className="wf-howto-header-actions">
+          {onStartTutorial && (
+            <button type="button" className="wf-btn wf-btn-prism" onClick={onStartTutorial}>
+              Launch Interactive Tutorial
+            </button>
+          )}
+          <button type="button" className="wf-btn wf-btn-gold" onClick={onClose}>
+            Close
+          </button>
+        </div>
       </div>
 
       <div className="wf-howto-grid">

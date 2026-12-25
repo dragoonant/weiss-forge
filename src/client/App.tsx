@@ -37,6 +37,11 @@ import {
   type SavedMatchEnvelope,
 } from './storage';
 import { TitleScreen } from './TitleScreen';
+import {
+  TUTORIAL_OPP_DECK,
+  TUTORIAL_PLAYER_DECK,
+  TUTORIAL_SEED,
+} from './TutorialCoach';
 
 type Screen = 'title' | 'picker' | 'cup' | 'builder' | 'battle';
 
@@ -54,7 +59,7 @@ export const App: React.FC = () => {
 
   const [matchState, setMatchState] = useState<GameState | null>(null);
   const [matchMeta, setMatchMeta] = useState<{
-    mode: 'quick' | 'cup';
+    mode: 'quick' | 'cup' | 'tutorial';
     difficulty: Difficulty;
     playerDeckName: string;
     opponentDeckName: string;
@@ -171,7 +176,7 @@ export const App: React.FC = () => {
     (
       nextState: GameState,
       meta: {
-        mode: 'quick' | 'cup';
+        mode: 'quick' | 'cup' | 'tutorial';
         difficulty: Difficulty;
         playerDeckName: string;
         opponentDeckName: string;
@@ -179,6 +184,10 @@ export const App: React.FC = () => {
         actions: GameAction[];
       }
     ) => {
+      if (meta.mode === 'tutorial') {
+        // Never overwrite an in-progress Quick Duel / Cup save with tutorial practice
+        return;
+      }
       if (nextState.winner !== null) {
         clearSave();
         setSavedMatch(null);
@@ -240,6 +249,29 @@ export const App: React.FC = () => {
     },
     [persistMatch]
   );
+
+  const startTutorial = useCallback(() => {
+    const pDeck = getDeckDef(TUTORIAL_PLAYER_DECK) ?? DECKS[0];
+    const oDeck = getDeckDef(TUTORIAL_OPP_DECK) ?? DECKS[6];
+    const initial = createMatch({
+      seed: TUTORIAL_SEED,
+      firstSeat: 0,
+      deckIds: [pDeck.id, oDeck.id],
+      playerNames: ['You', oDeck.name.split('—')[0].trim()],
+    });
+    const meta = {
+      mode: 'tutorial' as const,
+      difficulty: 'easy' as Difficulty,
+      playerDeckName: pDeck.name,
+      opponentDeckName: oDeck.name,
+      customDecks: [null, null] as [DeckDef | null, DeckDef | null],
+      actions: [] as GameAction[],
+    };
+    setHowToOpen(false);
+    setMatchState(initial);
+    setMatchMeta(meta);
+    setScreen('battle');
+  }, []);
 
   // Auto-launch ?auto&fast live sweep for Playwright E2E
   useEffect(() => {
@@ -399,6 +431,7 @@ export const App: React.FC = () => {
             }
           }}
           onDeckBuilder={() => setScreen('builder')}
+          onStartTutorial={startTutorial}
           onHowToPlay={() => setHowToOpen(true)}
           onZoomStart={setZoom}
           onZoomEnd={clearZoom}
@@ -464,6 +497,7 @@ export const App: React.FC = () => {
           gameView={gameView}
           aiThinking={aiThinking}
           fastMode={urlParams.fast}
+          tutorialMode={matchMeta?.mode === 'tutorial'}
           onAction={dispatchAction}
           onZoomStart={setZoom}
           onZoomEnd={clearZoom}
@@ -478,7 +512,12 @@ export const App: React.FC = () => {
         />
       )}
 
-      {howToOpen && <HowToPlayModal onClose={() => setHowToOpen(false)} />}
+      {howToOpen && (
+        <HowToPlayModal
+          onClose={() => setHowToOpen(false)}
+          onStartTutorial={startTutorial}
+        />
+      )}
 
       {/* Unified In-Place Card Zoom (Rule 32) */}
       <CardZoom zoom={zoom} />
