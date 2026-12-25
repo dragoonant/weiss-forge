@@ -11,6 +11,7 @@ export interface ZoomRequest {
   effectivePower?: number;
   effectiveSoul?: number;
   isTouch: boolean;
+  pinned?: boolean;
 }
 
 export interface CardFaceProps {

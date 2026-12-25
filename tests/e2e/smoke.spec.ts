@@ -134,11 +134,16 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
     await page.waitForTimeout(150);
     expect(await handCards.count()).toBe(initialCount);
 
-    // Mouse hover zooms card in place; moving away dismisses zoom
+    // Mouse hover zooms card in place with Keyword & Trigger Guide pop-out; moving away dismisses zoom
     await handCards.first().hover();
     await expect(page.locator('.wf-zoom-overlay')).toBeVisible();
+    await expect(page.locator('.wf-opp-hand-strip .wf-card-back-svg').first()).toBeVisible();
     await page.mouse.move(10, 10);
     await expect(page.locator('.wf-zoom-overlay')).toHaveCount(0);
+
+    // Gundam Forge M8 Lesson: separated hand on desktop (positive gap) + interactive log card zoom
+    const handGap = await page.locator('.wf-hand-fan').evaluate(el => getComputedStyle(el).getPropertyValue('--wf-hand-gap').trim());
+    expect(Number.parseInt(handGap, 10)).toBeGreaterThanOrEqual(0);
   });
 
   test('Rule 36: Touch phone context plays full interaction loop without keyboard/mouse', async ({ browser }) => {

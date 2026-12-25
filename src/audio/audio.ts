@@ -98,18 +98,128 @@ export interface AudioPrefs {
   musicVolume: number;
 }
 
+/**
+ * Gundam Forge M8 Lesson: Trim leading/trailing silence & outro decay from decoded music buffers
+ * and bake a 3.0s equal-power (sin/cos) crossfade overlap directly into the loop boundary so
+ * looping tracks play continuously with zero audible track endings or restart hiccups.
+ */
+function bakeSeamlessLoopBuffer(ctx: AudioContext, raw: AudioBuffer): AudioBuffer {
+  const sr = raw.sampleRate;
+  const chCount = raw.numberOfChannels;
+  const total = raw.length;
+  if (total < sr * 8) return raw;
+
+  const ch0 = raw.getChannelData(0);
+  const ch1 = chCount > 1 ? raw.getChannelData(1) : ch0;
+  const win = Math.max(1, Math.floor(sr * 0.05));
+  const thresh = 0.014;
+
+  // Trim leading silence
+  let start = 0;
+  for (let i = 0; i < Math.min(total - win, sr * 4); i += win) {
+    let peak = 0;
+    for (let k = 0; k < win; k++) {
+      const a = Math.max(Math.abs(ch0[i + k]), Math.abs(ch1[i + k]));
+      if (a > peak) peak = a;
+    }
+    if (peak >= thresh) {
+      start = Math.max(0, i - Math.floor(sr * 0.05));
+      break;
+    }
+  }
+
+  // Trim trailing silence / fade-out tail (scan back from end)
+  let end = total;
+  const minEnd = Math.min(total, start + sr * 8);
+  for (let i = total - win; i >= minEnd; i -= win) {
+    let peak = 0;
+    for (let k = 0; k < win; k++) {
+      const a = Math.max(Math.abs(ch0[i + k]), Math.abs(ch1[i + k]));
+      if (a > peak) peak = a;
+    }
+    if (peak >= thresh * 1.4) {
+      end = Math.min(total, i + win);
+      break;
+    }
+  }
+
+  // Trim 1.2s of natural outro decay if track is long enough
+  const trimmedLen = end - start;
+  const effectiveEnd = trimmedLen > sr * 14 ? end - Math.floor(sr * 1.2) : end;
+  const span = effectiveEnd - start;
+  const xfade = Math.min(Math.floor(sr * 3.0), Math.floor(span * 0.2));
+  const outLen = span - xfade;
+  if (outLen < sr * 4 || xfade < sr * 0.25) return raw;
+
+  const out = ctx.createBuffer(chCount, outLen, sr);
+  for (let c = 0; c < chCount; c++) {
+    const src = raw.getChannelData(c);
+    const dst = out.getChannelData(c);
+    // Copy main body
+    for (let i = 0; i < outLen; i++) {
+      dst[i] = src[start + i];
+    }
+    // Equal-power crossfade tail into loop start so sample [outLen-1] seamlessly flows into [0]
+    for (let i = 0; i < xfade; i++) {
+      const t = i / xfade; // 0 -> 1
+      const fadeIn = Math.sin(t * Math.PI * 0.5);
+      const fadeOut = Math.cos(t * Math.PI * 0.5);
+      dst[i] = src[start + i] * fadeIn + src[start + outLen + i] * fadeOut;
+    }
+  }
+  return out;
+}
+
 class AudioDirector {
   private prefs: AudioPrefs = { muted: false, sfxVolume: 0.78, musicVolume: 0.42 };
   private lastTake: Partial<Record<SfxKind, number>> = {};
   private currentMood: MusicMood | null = null;
-  private musicEl: HTMLAudioElement | null = null;
   private unlocked = false;
+
+  // Web Audio seamless crossfade music graph
+  private ctx: AudioContext | null = null;
+  private musicMasterGain: GainNode | null = null;
+  private activeSource: AudioBufferSourceNode | null = null;
+  private activeGain: GainNode | null = null;
+  private activeMood: MusicMood | null = null;
+  private bufferCache = new Map<string, AudioBuffer>();
+  private loadingBuffers = new Map<string, Promise<AudioBuffer | null>>();
+  private musicGen = 0;
+
+  // Fallback element if Web Audio is unavailable
+  private fallbackEl: HTMLAudioElement | null = null;
+
+  private ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (this.ctx) return this.ctx;
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return null;
+    try {
+      const ctx = new AC();
+      const master = ctx.createGain();
+      master.gain.value = this.prefs.muted ? 0 : this.prefs.musicVolume;
+      master.connect(ctx.destination);
+      this.ctx = ctx;
+      this.musicMasterGain = master;
+      return ctx;
+    } catch {
+      return null;
+    }
+  }
 
   setPrefs(next: Partial<AudioPrefs>): void {
     this.prefs = { ...this.prefs, ...next };
-    if (this.musicEl) {
-      this.musicEl.muted = this.prefs.muted;
-      this.musicEl.volume = this.prefs.musicVolume;
+    const targetVol = this.prefs.muted ? 0 : Math.max(0, Math.min(1, this.prefs.musicVolume));
+    if (this.ctx && this.musicMasterGain) {
+      try {
+        this.musicMasterGain.gain.setTargetAtTime(targetVol, this.ctx.currentTime, 0.06);
+      } catch {
+        this.musicMasterGain.gain.value = targetVol;
+      }
+    }
+    if (this.fallbackEl) {
+      this.fallbackEl.muted = this.prefs.muted;
+      this.fallbackEl.volume = this.prefs.musicVolume;
     }
   }
 
@@ -119,7 +229,14 @@ class AudioDirector {
 
   unlock(): void {
     this.unlocked = true;
-    if (this.currentMood && (!this.musicEl || this.musicEl.paused)) {
+    const ctx = this.ensureContext();
+    if (ctx && ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        if (this.currentMood && this.activeMood !== this.currentMood) {
+          this.playMusic(this.currentMood);
+        }
+      }).catch(() => {});
+    } else if (this.currentMood && this.activeMood !== this.currentMood) {
       this.playMusic(this.currentMood);
     }
   }
@@ -148,20 +265,108 @@ class AudioDirector {
     }
   }
 
+  private async loadMusicBuffer(url: string, shouldLoop: boolean): Promise<AudioBuffer | null> {
+    const cacheKey = `${url}|${shouldLoop ? 'loop' : 'once'}`;
+    const cached = this.bufferCache.get(cacheKey);
+    if (cached) return cached;
+    const inflight = this.loadingBuffers.get(cacheKey);
+    if (inflight) return inflight;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return null;
+
+    const promise = (async () => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const arr = await res.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arr);
+        const finalBuf = shouldLoop ? bakeSeamlessLoopBuffer(ctx, decoded) : decoded;
+        this.bufferCache.set(cacheKey, finalBuf);
+        return finalBuf;
+      } catch {
+        return null;
+      } finally {
+        this.loadingBuffers.delete(cacheKey);
+      }
+    })();
+
+    this.loadingBuffers.set(cacheKey, promise);
+    return promise;
+  }
+
   playMusic(mood: MusicMood): void {
     this.currentMood = mood;
-    if (typeof Audio === 'undefined') return;
+    if (typeof window === 'undefined') return;
     const url = AUDIO_MANIFEST.music[mood];
     if (!url) {
       this.stopMusic();
       return;
     }
-    if (this.musicEl && this.musicEl.dataset.mood === mood) {
-      this.musicEl.muted = this.prefs.muted;
-      this.musicEl.volume = this.prefs.musicVolume;
-      if (this.unlocked && this.musicEl.paused) {
-        void this.musicEl.play().catch(() => {});
+    if (!this.unlocked) return;
+    if (this.activeMood === mood && this.activeSource) return;
+
+    const ctx = this.ensureContext();
+    if (!ctx || !this.musicMasterGain) {
+      this.playMusicFallback(mood, url);
+      return;
+    }
+
+    const gen = ++this.musicGen;
+    const shouldLoop = mood !== 'victory' && mood !== 'defeat';
+
+    void (async () => {
+      if (ctx.state === 'suspended') {
+        try {
+          await ctx.resume();
+        } catch {
+          return;
+        }
       }
+      if (gen !== this.musicGen) return;
+
+      const buf = await this.loadMusicBuffer(url, shouldLoop);
+      if (!buf || gen !== this.musicGen || !this.musicMasterGain) return;
+
+      const now = ctx.currentTime;
+      const fadeSec = 0.45;
+
+      // Crossfade out previous source cleanly
+      if (this.activeSource && this.activeGain) {
+        const prevSrc = this.activeSource;
+        const prevGain = this.activeGain;
+        try {
+          prevGain.gain.cancelScheduledValues(now);
+          prevGain.gain.setValueAtTime(prevGain.gain.value, now);
+          prevGain.gain.linearRampToValueAtTime(0, now + fadeSec);
+          prevSrc.stop(now + fadeSec + 0.05);
+        } catch {
+          // Ignore already stopped
+        }
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = shouldLoop;
+      const trackGain = ctx.createGain();
+      trackGain.gain.setValueAtTime(0.0001, now);
+      trackGain.gain.linearRampToValueAtTime(1.0, now + fadeSec);
+      src.connect(trackGain);
+      trackGain.connect(this.musicMasterGain);
+      src.start(now);
+
+      this.activeSource = src;
+      this.activeGain = trackGain;
+      this.activeMood = mood;
+    })();
+  }
+
+  private playMusicFallback(mood: MusicMood, url: string): void {
+    if (typeof Audio === 'undefined') return;
+    if (this.fallbackEl && this.fallbackEl.dataset.mood === mood) {
+      this.fallbackEl.muted = this.prefs.muted;
+      this.fallbackEl.volume = this.prefs.musicVolume;
+      if (this.fallbackEl.paused) void this.fallbackEl.play().catch(() => {});
       return;
     }
     this.stopMusic();
@@ -171,25 +376,35 @@ class AudioDirector {
       a.muted = this.prefs.muted;
       a.volume = this.prefs.musicVolume;
       a.dataset.mood = mood;
-      this.musicEl = a;
-      if (this.unlocked) {
-        void a.play().catch(() => {});
-      }
+      this.fallbackEl = a;
+      this.activeMood = mood;
+      void a.play().catch(() => {});
     } catch {
       // Ignore
     }
   }
 
   stopMusic(): void {
-    if (this.musicEl) {
+    this.musicGen++;
+    if (this.activeSource) {
       try {
-        this.musicEl.pause();
-        this.musicEl.currentTime = 0;
+        this.activeSource.stop();
       } catch {
         // Ignore
       }
-      this.musicEl = null;
+      this.activeSource = null;
+      this.activeGain = null;
     }
+    if (this.fallbackEl) {
+      try {
+        this.fallbackEl.pause();
+        this.fallbackEl.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+      this.fallbackEl = null;
+    }
+    this.activeMood = null;
   }
 }
 

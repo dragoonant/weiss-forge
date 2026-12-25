@@ -751,15 +751,107 @@ button {
  * IN-PLACE CARD ZOOM OVERLAY (RULE 32)
  * ============================================================================ */
 
+.wf-zoom-pin-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1190;
+  background: rgba(6, 5, 14, 0.42);
+}
+
 .wf-zoom-overlay {
   position: fixed;
   z-index: 1200;
   pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wf-zoom-overlay.has-side-glossary {
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.wf-zoom-overlay.is-pinned {
+  pointer-events: auto;
+}
+
+.wf-zoom-main-card {
   border-radius: 14px;
   overflow: hidden;
   background: linear-gradient(180deg, #1b162a 0%, #100d1a 100%);
   border: 2px solid var(--wf-card-color, #e6c67c);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.8), 0 0 28px var(--wf-card-glow, rgba(230, 198, 124, 0.4));
+  flex-shrink: 0;
+}
+
+.wf-zoom-close-btn {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--wf-weiss);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wf-zoom-glossary {
+  flex: 1;
+  min-width: 0;
+  border-radius: 14px;
+  padding: 10px 11px;
+  background: linear-gradient(160deg, rgba(22, 17, 36, 0.96), rgba(12, 10, 22, 0.96));
+  border: 1.5px solid rgba(230, 198, 124, 0.6);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.wf-zoom-glossary-head {
+  font-family: var(--wf-font-num);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--wf-gold);
+  border-bottom: 1px solid rgba(230, 198, 124, 0.24);
+  padding-bottom: 4px;
+}
+
+.wf-zoom-glossary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wf-gloss-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wf-gloss-term {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--wf-weiss);
+}
+
+.wf-gloss-trigger .wf-gloss-term {
+  color: #fde68a;
+}
+
+.wf-gloss-ability .wf-gloss-term {
+  color: #d8b4fe;
+}
+
+.wf-gloss-desc {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #d6cebf;
 }
 
 .wf-zoom-art-wrap {
@@ -1354,14 +1446,18 @@ button {
   justify-content: center;
   align-items: flex-end;
   max-width: calc(100dvw - 24px);
-  padding: 0 14px;
+  padding: 0 10px;
 }
 
 .wf-hand-card-wrap {
-  margin: 0 -10px;
+  margin: 0;
   transform: translateY(var(--wf-fan-y, 0px)) rotate(var(--wf-fan-rot, 0deg));
-  transition: transform 0.16s ease, opacity 0.14s ease;
+  transition: transform 0.16s ease, opacity 0.14s ease, margin-left 0.16s ease;
   cursor: grab;
+}
+
+.wf-hand-card-wrap + .wf-hand-card-wrap {
+  margin-left: var(--wf-hand-gap, 8px);
 }
 
 .wf-hand-card-wrap.is-dragging {
@@ -2024,7 +2120,6 @@ button {
   .wf-card-md { width: 76px; height: 106px; }
   .wf-card-sm { width: 66px; height: 92px; }
   .wf-hand-tray { height: 112px; }
-  .wf-hand-card-wrap { margin: 0 -14px; }
 }
 
 /* Portrait phone (390x844) */
@@ -2086,7 +2181,6 @@ button {
   .wf-card-md { width: 70px; height: 96px; }
   .wf-card-sm { width: 58px; height: 80px; }
   .wf-hand-tray { height: 102px; }
-  .wf-hand-card-wrap { margin: 0 -16px; }
 }
 
 /* Landscape phone (844x390) */
@@ -2098,7 +2192,6 @@ button {
   .wf-card-sm { width: 54px; height: 60px; }
   .wf-card-xs { width: 54px; height: 50px; }
   .wf-hand-tray { height: 78px; }
-  .wf-hand-card-wrap { margin: 0 -10px; }
   .wf-climax-box { padding: 3px; }
   .wf-slot-empty-mini { height: 34px; width: 68px; }
   .wf-phase-orb { min-height: 40px; padding: 6px 10px; font-size: 10px; }
@@ -2290,4 +2383,87 @@ button {
   .wf-tut-title { font-size: 15px; }
   .wf-tut-body { font-size: 11px; line-height: 1.35; }
   .wf-tut-action-hint { font-size: 10px; }
+}
+
+/* ============================================================================
+ * GUNDAM FORGE M8 POLISH: SVG CARD BACKS, SPOTLIGHT FX & INTERACTIVE LOG
+ * ============================================================================ */
+
+.wf-opp-hand-kicker {
+  font-family: var(--wf-font-num);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--wf-gold);
+  margin-right: 4px;
+}
+
+.wf-opp-backs-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.wf-card-back-svg {
+  width: 22px;
+  height: 31px;
+  display: inline-block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+}
+
+.wf-fx-layer.is-spotlight-clickable {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+@keyframes wfSpotlightPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 20px 56px rgba(0, 0, 0, 0.78), 0 0 32px rgba(230, 198, 124, 0.42);
+  }
+  50% {
+    transform: scale(1.03);
+    box-shadow: 0 24px 66px rgba(0, 0, 0, 0.85), 0 0 48px rgba(253, 224, 71, 0.68);
+  }
+}
+
+.wf-fx-banner.wf-fx-spotlight {
+  pointer-events: auto;
+  cursor: pointer;
+  border-width: 2px;
+  animation: wfSpotlightPulse 1.2s ease-in-out infinite;
+}
+
+.wf-fx-event {
+  border-color: #c084fc;
+}
+
+.wf-fx-skip-hint {
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(253, 230, 138, 0.85);
+}
+
+.wf-log-card-btn {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: none;
+  color: #fde68a;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: rgba(230, 198, 124, 0.65);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.wf-log-card-btn:hover {
+  color: var(--wf-weiss);
+  text-decoration-color: var(--wf-weiss);
 }

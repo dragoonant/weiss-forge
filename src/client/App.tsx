@@ -68,6 +68,7 @@ export const App: React.FC = () => {
   } | null>(null);
 
   const [aiThinking, setAiThinking] = useState(false);
+  const [spotlightPaused, setSpotlightPaused] = useState(false);
   const [zoom, setZoom] = useState<ZoomRequest | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [muted, setMuted] = useState<boolean>(() => {
@@ -135,10 +136,14 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Clear zoom on screen or pending changes (Rule 32)
+  // Clear zoom on screen or pending changes, and clear transient zoom on log updates (Rule 32 & Gundam Forge M8)
   useEffect(() => {
     setZoom(null);
   }, [screen, matchState?.pending?.id, matchState?.actionCount]);
+
+  useEffect(() => {
+    setZoom(prev => (prev?.pinned ? prev : null));
+  }, [matchState?.log.length]);
 
   // Music Director mood updates
   useEffect(() => {
@@ -322,6 +327,10 @@ export const App: React.FC = () => {
       setAiThinking(false);
       return;
     }
+    // Gundam Forge M8 Lesson: pause AI turn driver while a dramatic card spotlight is active
+    if (spotlightPaused && !urlParams.fast) {
+      return;
+    }
 
     setAiThinking(true);
     const delayMs = urlParams.fast ? 10 : matchState.pending ? 260 : 380;
@@ -357,7 +366,7 @@ export const App: React.FC = () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [screen, matchState, matchMeta, urlParams.auto, urlParams.fast, dispatchAction]);
+  }, [screen, matchState, matchMeta, urlParams.auto, urlParams.fast, spotlightPaused, dispatchAction]);
 
   const handleContinue = () => {
     if (!savedMatch) return;
@@ -498,6 +507,7 @@ export const App: React.FC = () => {
           aiThinking={aiThinking}
           fastMode={urlParams.fast}
           tutorialMode={matchMeta?.mode === 'tutorial'}
+          onSpotlightChange={setSpotlightPaused}
           onAction={dispatchAction}
           onZoomStart={setZoom}
           onZoomEnd={clearZoom}
@@ -519,8 +529,8 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Unified In-Place Card Zoom (Rule 32) */}
-      <CardZoom zoom={zoom} />
+      {/* Unified In-Place Card Zoom + Automatic Keyword & Trigger Guide (Rule 32) */}
+      <CardZoom zoom={zoom} onDismiss={clearZoom} />
     </div>
   );
 };

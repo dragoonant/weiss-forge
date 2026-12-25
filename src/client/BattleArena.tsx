@@ -20,6 +20,7 @@ import type {
 } from '../engine/types';
 import { getPlaymatUrl } from './artManifest';
 import { BattleFxLayer } from './BattleFxLayer';
+import { CardBack } from './CardBack';
 import { CardFace, type ZoomRequest } from './CardFace';
 import { PendingModal, PileViewerModal } from './PendingModal';
 import { computeTutorialLesson, TutorialCoach } from './TutorialCoach';
@@ -31,6 +32,7 @@ export interface BattleArenaProps {
   aiThinking: boolean;
   fastMode?: boolean;
   tutorialMode?: boolean;
+  onSpotlightChange?: (active: boolean) => void;
   onAction: (action: GameAction) => void;
   onZoomStart: (req: ZoomRequest) => void;
   onZoomEnd: () => void;
@@ -76,6 +78,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   aiThinking,
   fastMode = false,
   tutorialMode = false,
+  onSpotlightChange,
   onAction,
   onZoomStart,
   onZoomEnd,
@@ -91,6 +94,9 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [swapFrom, setSwapFrom] = useState<StageSlotIndex | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const handTrayRef = useRef<HTMLElement | null>(null);
+  const [handTrayWidth, setHandTrayWidth] = useState<number>(960);
 
   const me = gameView.players[0];
   const opp = gameView.players[1];
@@ -102,22 +108,42 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   );
   const tutHighlight = tutorialLesson?.highlight ?? null;
 
-  // Keyboard shortcut: L toggles Log Drawer, Escape closes overlays
+  // Keyboard shortcut: L toggles Log Drawer, Escape cancels drag & closes overlays; Safari-proof blur/unmount drag cleanup
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'l' || e.key === 'L') {
         if (document.activeElement?.tagName === 'INPUT') return;
         setLogOpen(v => !v);
       } else if (e.key === 'Escape') {
+        dragCleanupRef.current?.();
         setLogOpen(false);
         setPileViewer(null);
         setSwapFrom(null);
         onZoomEnd();
       }
     };
+    const onBlur = () => {
+      dragCleanupRef.current?.();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      dragCleanupRef.current?.();
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('blur', onBlur);
+    };
   }, [onZoomEnd]);
+
+  // Gundam Forge M8 Lesson: ResizeObserver separates hand cards cleanly whenever horizontal space permits
+  useEffect(() => {
+    const el = handTrayRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => setHandTrayWidth(el.clientWidth || window.innerWidth);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Reset swap highlight on phase/turn change
   useEffect(() => {
@@ -265,9 +291,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleUp);
+      dragCleanupRef.current = null;
       dragRef.current = null;
       setDrag(null);
     };
+    dragCleanupRef.current = cleanup;
 
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
@@ -388,12 +416,15 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           <span className="wf-turn-pill">Turn {gameView.turn}</span>
         </div>
 
-        {/* Opponent Arched Card Backs (Rule 30) */}
+        {/* Opponent Arched Dual-Stage SVG Card Backs (Rule 30 & Gundam Forge M8) */}
         <div className="wf-opp-hand-strip" aria-label={`Opponent hand: ${opp.handCount} cards`}>
-          {opp.hand.map((c, idx) => (
-            <div key={c.uid} className="wf-card-back wf-opp-back" style={{ ['--i' as string]: idx }} />
-          ))}
-          <span className="wf-hand-count-tag">{opp.handCount} in hand</span>
+          <span className="wf-opp-hand-kicker">OPP HAND</span>
+          <div className="wf-opp-backs-row">
+            {opp.hand.map((c, idx) => (
+              <CardBack key={c.uid} className="wf-opp-back" style={{ ['--i' as string]: idx }} />
+            ))}
+          </div>
+          <span className="wf-hand-count-tag">{opp.handCount}</span>
         </div>
 
         <div className="wf-topbar-actions">
@@ -817,49 +848,63 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </aside>
       </main>
 
-      {/* BOTTOM TRAY: Centered Fanned Hand (Rule 30 & Rule 31) */}
-      <footer className="wf-hand-tray" data-hand-tray="true">
-        <div className="wf-hand-fan">
-          {me.hand.map((item, idx) => {
-            if ('hidden' in item) return null;
-            const legal = handLegality.get(item.uid);
-            const isDraggingThis = drag?.active && drag.cardUid === item.uid;
-            const total = me.hand.length;
-            const mid = (total - 1) / 2;
-            const offset = idx - mid;
-            const angle = Math.max(-14, Math.min(14, offset * 2.4));
-            const dropY = Math.abs(offset) * 2.5;
-            return (
-              <div
-                key={item.uid}
-                className={`wf-hand-card-wrap ${isDraggingThis ? 'is-dragging' : ''}`}
-                style={{
-                  ['--wf-fan-rot' as string]: `${angle}deg`,
-                  ['--wf-fan-y' as string]: `${dropY}px`,
-                  zIndex: idx + 1,
-                }}
-              >
-                <CardFace
-                  cardId={item.cardId}
-                  size="md"
-                  playable={!!legal?.ok}
-                  disabled={!legal?.ok && myTurn}
-                  onZoomStart={onZoomStart}
-                  onZoomEnd={onZoomEnd}
-                  onPointerDown={e => beginHandPointerDown(e, item)}
-                  onClick={() => {
-                    // Rule 31: never play on click/tap — show brief drag hint or whyNot!
-                    if (legal?.ok) {
-                      onShowToast('Drag card onto Stage, Clock, or Climax Area to play.');
-                    } else if (legal?.reason) {
-                      onShowToast(legal.reason);
-                    }
-                  }}
-                />
-              </div>
-            );
-          })}
-        </div>
+      {/* BOTTOM TRAY: Centered Fanned Hand with ResizeObserver Positive Separation (Rule 30/31 & Gundam Forge M8) */}
+      <footer className="wf-hand-tray" data-hand-tray="true" ref={handTrayRef}>
+        {(() => {
+          const count = me.hand.length;
+          const approxCardW = handTrayWidth < 600 ? 70 : handTrayWidth < 920 ? 76 : 86;
+          const usableW = Math.max(240, handTrayWidth - 28);
+          const totalCardW = count * approxCardW;
+          const gapPx =
+            count <= 1
+              ? 0
+              : totalCardW + (count - 1) * 8 <= usableW
+              ? 8
+              : Math.max(-28, Math.floor((usableW - totalCardW) / (count - 1)));
+          return (
+            <div className="wf-hand-fan" style={{ ['--wf-hand-gap' as string]: `${gapPx}px` }}>
+              {me.hand.map((item, idx) => {
+                if ('hidden' in item) return null;
+                const legal = handLegality.get(item.uid);
+                const isDraggingThis = drag?.active && drag.cardUid === item.uid;
+                const total = me.hand.length;
+                const mid = (total - 1) / 2;
+                const offset = idx - mid;
+                const angle = gapPx >= 0 ? Math.max(-5, Math.min(5, offset * 1.1)) : Math.max(-12, Math.min(12, offset * 2.1));
+                const dropY = Math.abs(offset) * (gapPx >= 0 ? 1.4 : 2.2);
+                return (
+                  <div
+                    key={item.uid}
+                    className={`wf-hand-card-wrap ${isDraggingThis ? 'is-dragging' : ''}`}
+                    style={{
+                      ['--wf-fan-rot' as string]: `${angle}deg`,
+                      ['--wf-fan-y' as string]: `${dropY}px`,
+                      zIndex: idx + 1,
+                    }}
+                  >
+                    <CardFace
+                      cardId={item.cardId}
+                      size="md"
+                      playable={!!legal?.ok}
+                      disabled={!legal?.ok && myTurn}
+                      onZoomStart={onZoomStart}
+                      onZoomEnd={onZoomEnd}
+                      onPointerDown={e => beginHandPointerDown(e, item)}
+                      onClick={() => {
+                        // Rule 31: never play on click/tap — show brief drag hint or whyNot!
+                        if (legal?.ok) {
+                          onShowToast('Drag card onto Stage, Clock, or Climax Area to play.');
+                        } else if (legal?.reason) {
+                          onShowToast(legal.reason);
+                        }
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
       </footer>
 
       {/* Active Drag Ghost (offset upward on touch so finger doesn't hide card) */}
@@ -875,10 +920,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       )}
 
-      {/* Log-Driven Kinetic FX Layer (Rule 34) */}
-      <BattleFxLayer log={gameView.log} fastMode={fastMode} />
+      {/* Log-Driven Kinetic FX Layer & Pulsating Card Spotlight (Rule 34 & Gundam Forge M8) */}
+      <BattleFxLayer log={gameView.log} fastMode={fastMode} onSpotlightChange={onSpotlightChange} />
 
-      {/* Sliding Log Drawer (Rule 30 — never sits in middle of board) */}
+      {/* Sliding Log Drawer with Interactive Card Zoom Links (Rule 30 & Gundam Forge M8) */}
       <aside className={`wf-log-drawer ${logOpen ? 'is-open' : ''}`}>
         <div className="wf-log-header">
           <strong>Match Log</strong>
@@ -887,12 +932,64 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           </button>
         </div>
         <div className="wf-log-scroll">
-          {gameView.log.slice(-120).map(entry => (
-            <div key={entry.seq} className={`wf-log-line wf-log-${entry.kind.toLowerCase()}`}>
-              <span className="wf-log-turn">T{entry.turn}</span>
-              <span>{entry.text}</span>
-            </div>
-          ))}
+          {gameView.log.slice(-120).map(entry => {
+            const cardName = entry.cardId ? getCardDef(entry.cardId).name : null;
+            const splitIdx = cardName ? entry.text.indexOf(cardName) : -1;
+            const triggerLogZoom = (el: HTMLElement, pinned: boolean) => {
+              if (!entry.cardId) return;
+              onZoomStart({
+                cardId: entry.cardId,
+                rect: el.getBoundingClientRect(),
+                isTouch: pinned,
+                pinned,
+              });
+            };
+            return (
+              <div key={entry.seq} className={`wf-log-line wf-log-${entry.kind.toLowerCase()}`}>
+                <span className="wf-log-turn">T{entry.turn}</span>
+                <span>
+                  {entry.cardId && cardName && splitIdx >= 0 ? (
+                    <>
+                      {entry.text.slice(0, splitIdx)}
+                      <button
+                        type="button"
+                        className="wf-log-card-btn"
+                        data-log-card-id={entry.cardId}
+                        onMouseEnter={e => triggerLogZoom(e.currentTarget, false)}
+                        onMouseLeave={onZoomEnd}
+                        onClick={e => {
+                          e.stopPropagation();
+                          triggerLogZoom(e.currentTarget, true);
+                        }}
+                      >
+                        {cardName}
+                      </button>
+                      {entry.text.slice(splitIdx + cardName.length)}
+                    </>
+                  ) : entry.cardId && cardName ? (
+                    <>
+                      {entry.text}{' '}
+                      <button
+                        type="button"
+                        className="wf-log-card-btn"
+                        data-log-card-id={entry.cardId}
+                        onMouseEnter={e => triggerLogZoom(e.currentTarget, false)}
+                        onMouseLeave={onZoomEnd}
+                        onClick={e => {
+                          e.stopPropagation();
+                          triggerLogZoom(e.currentTarget, true);
+                        }}
+                      >
+                        [{cardName}]
+                      </button>
+                    </>
+                  ) : (
+                    entry.text
+                  )}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </aside>
 

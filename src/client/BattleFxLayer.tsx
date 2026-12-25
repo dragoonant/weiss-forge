@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getCardDef } from '../data/index';
 import type { LogEntry } from '../engine/types';
 import { audio } from '../audio/audio';
@@ -7,29 +7,77 @@ import { TriggerGlyph } from './WsIcon';
 
 interface ActiveBanner {
   id: number;
-  kind: 'climax' | 'cancel' | 'levelup' | 'trigger' | 'damage' | 'attack' | 'encore';
+  kind: 'climax' | 'cancel' | 'levelup' | 'trigger' | 'damage' | 'attack' | 'encore' | 'event';
   title: string;
   subtitle: string;
   cardId?: string;
   triggers?: LogEntry['triggerIcons'];
+  spotlight: boolean;
+  expiresAt: number;
 }
 
-export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = ({ log, fastMode = false }) => {
+export interface BattleFxLayerProps {
+  log: LogEntry[];
+  fastMode?: boolean;
+  onSpotlightChange?: (active: boolean) => void;
+}
+
+/**
+ * Gundam Forge M8 Lessons:
+ * 1. Timestamped expiresAt interval sweeper (never cancelled useEffect([log]) timeouts that leak stuck banners!)
+ * 2. Dramatic pulsating Card Spotlight (2.6s for Climaxes, Cancels, Events, Backups, Level Ups, Opponent plays)
+ *    with click/tap-anywhere-to-skip and clean AI pause callback.
+ */
+export const BattleFxLayer: React.FC<BattleFxLayerProps> = ({
+  log,
+  fastMode = false,
+  onSpotlightChange,
+}) => {
   const seenSeq = useRef<number>(log.length > 0 ? log[log.length - 1].seq : 0);
   const [banner, setBanner] = useState<ActiveBanner | null>(null);
-  const [shake, setShake] = useState(false);
+  const [shakeUntil, setShakeUntil] = useState<number>(0);
+
+  const dismissBanner = useCallback(() => {
+    setBanner(null);
+  }, []);
+
+  // Notify parent when dramatic spotlight pauses/resumes AI turn driver
+  useEffect(() => {
+    onSpotlightChange?.(Boolean(banner?.spotlight) && !fastMode);
+  }, [banner, fastMode, onSpotlightChange]);
+
+  // Guaranteed interval sweeper so banners and screen-shakes can NEVER stick permanently
+  useEffect(() => {
+    if (!banner && shakeUntil === 0) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setBanner(prev => (prev && now >= prev.expiresAt ? null : prev));
+      setShakeUntil(prev => (prev > 0 && now >= prev ? 0 : prev));
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [banner, shakeUntil]);
+
+  // Allow clicking/tapping anywhere or pressing Space/Escape to skip spotlight immediately
+  useEffect(() => {
+    if (!banner?.spotlight) return;
+    const onSkipKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === ' ') setBanner(null);
+    };
+    window.addEventListener('keydown', onSkipKey);
+    return () => window.removeEventListener('keydown', onSkipKey);
+  }, [banner?.spotlight]);
 
   useEffect(() => {
     if (log.length === 0) {
       seenSeq.current = 0;
+      setBanner(null);
       return;
     }
     const fresh = log.filter(e => e.seq > seenSeq.current);
     if (fresh.length === 0) return;
     seenSeq.current = fresh[fresh.length - 1].seq;
 
-    // Drive SFX & visual banner strictly from engine log (KB Rule 34)
-    let topBanner: ActiveBanner | null = null;
+    let topBanner: Omit<ActiveBanner, 'expiresAt'> | null = null;
     let triggerShake = false;
 
     for (const entry of fresh) {
@@ -37,6 +85,30 @@ export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = 
         case 'PLAY_CHAR':
         case 'OVERPLAY':
           audio.playSfx('card-play');
+          if (entry.seat === 1 && entry.cardId && !topBanner) {
+            const def = getCardDef(entry.cardId);
+            if (def.level >= 2) {
+              topBanner = {
+                id: entry.seq,
+                kind: 'attack',
+                title: `OPPONENT PLAYS LV ${def.level}`,
+                subtitle: `${def.name} (${def.power} PWR / ${def.soul} SOUL)`,
+                cardId: entry.cardId,
+                spotlight: true,
+              };
+            }
+          }
+          break;
+        case 'PLAY_EVENT':
+          audio.playSfx('climax-cutin');
+          topBanner = {
+            id: entry.seq,
+            kind: 'event',
+            title: entry.seat === 1 ? 'OPPONENT EVENT!' : 'EVENT RESOLVED!',
+            subtitle: entry.cardId ? getCardDef(entry.cardId).name : entry.text,
+            cardId: entry.cardId,
+            spotlight: true,
+          };
           break;
         case 'DRAW':
           audio.playSfx('card-draw');
@@ -54,6 +126,7 @@ export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = 
             subtitle: entry.cardId ? getCardDef(entry.cardId).name : entry.text,
             cardId: entry.cardId,
             triggers: entry.triggerIcons,
+            spotlight: true,
           };
           break;
         case 'TRIGGER_REVEAL':
@@ -62,10 +135,11 @@ export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = 
             topBanner = {
               id: entry.seq,
               kind: 'trigger',
-              title: `TRIGGER CHECK`,
+              title: 'TRIGGER CHECK',
               subtitle: entry.triggerIcons.join(' + '),
               cardId: entry.cardId,
               triggers: entry.triggerIcons,
+              spotlight: false,
             };
           }
           break;
@@ -78,6 +152,7 @@ export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = 
               title: `${entry.attackType ?? ''} ATTACK`,
               subtitle: entry.cardId ? getCardDef(entry.cardId).name : entry.text,
               cardId: entry.cardId,
+              spotlight: false,
             };
           }
           break;
@@ -89,6 +164,7 @@ export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = 
             title: 'CLIMAX CANCEL!',
             subtitle: `Negated ${entry.amount ?? ''} damage!`,
             cardId: entry.cardId,
+            spotlight: true,
           };
           break;
         case 'DAMAGE_TAKE':
@@ -101,6 +177,7 @@ export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = 
             title: entry.kind === 'BURN_DAMAGE' ? `BURN ${entry.amount ?? 1}!` : `${entry.amount ?? 1} DAMAGE!`,
             subtitle: entry.text,
             cardId: entry.cardId,
+            spotlight: false,
           };
           break;
         case 'LEVEL_UP':
@@ -112,6 +189,7 @@ export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = 
             title: `LEVEL UP — LV ${entry.amount ?? ''}`,
             subtitle: entry.text,
             cardId: entry.cardId,
+            spotlight: true,
           };
           break;
         case 'BATTLE_RESULT':
@@ -132,6 +210,7 @@ export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = 
             title: `BACKUP +${entry.amount ?? ''}!`,
             subtitle: entry.cardId ? getCardDef(entry.cardId).name : entry.text,
             cardId: entry.cardId,
+            spotlight: true,
           };
           break;
       }
@@ -139,30 +218,36 @@ export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = 
 
     if (fastMode) return;
 
+    const now = Date.now();
     if (triggerShake) {
-      setShake(true);
-      const t = window.setTimeout(() => setShake(false), 360);
-      return () => window.clearTimeout(t);
+      setShakeUntil(now + 360);
     }
-
     if (topBanner) {
-      setBanner(topBanner);
-      const dur = topBanner.kind === 'climax' || topBanner.kind === 'cancel' || topBanner.kind === 'levelup' ? 1250 : 750;
-      const t = window.setTimeout(() => {
-        setBanner(prev => (prev?.id === topBanner!.id ? null : prev));
-      }, dur);
-      return () => window.clearTimeout(t);
+      const dur = topBanner.spotlight ? 2600 : 1050;
+      setBanner({ ...topBanner, expiresAt: now + dur });
     }
   }, [log, fastMode]);
 
-  if (!banner && !shake) return null;
+  const shaking = shakeUntil > Date.now();
+  if (!banner && !shaking) return null;
 
   const artUrl = banner?.cardId ? getCardArtUrl(banner.cardId) : null;
 
   return (
-    <div className={`wf-fx-layer ${shake ? 'wf-fx-shake' : ''}`} aria-hidden="true">
+    <div
+      className={`wf-fx-layer ${shaking ? 'wf-fx-shake' : ''} ${banner?.spotlight ? 'is-spotlight-clickable' : ''}`}
+      onClick={banner?.spotlight ? dismissBanner : undefined}
+      aria-live="polite"
+    >
       {banner && (
-        <div key={banner.id} className={`wf-fx-banner wf-fx-${banner.kind}`}>
+        <div
+          key={banner.id}
+          className={`wf-fx-banner wf-fx-${banner.kind} ${banner.spotlight ? 'wf-fx-spotlight' : ''}`}
+          onClick={e => {
+            e.stopPropagation();
+            dismissBanner();
+          }}
+        >
           {artUrl && <img src={artUrl} alt="" className="wf-fx-art" />}
           <div className="wf-fx-copy">
             <div className="wf-fx-title">{banner.title}</div>
@@ -174,6 +259,7 @@ export const BattleFxLayer: React.FC<{ log: LogEntry[]; fastMode?: boolean }> = 
                 ))}
               </div>
             )}
+            {banner.spotlight && <div className="wf-fx-skip-hint">Click anywhere to skip</div>}
           </div>
         </div>
       )}
