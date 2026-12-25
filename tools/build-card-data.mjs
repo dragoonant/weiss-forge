@@ -390,7 +390,7 @@ const CARD_SPECS = {
     cont: [
       { kind: 'selfPower', amount: 1500 },
       { kind: 'selfPower', amount: 2000, cond: { kind: 'yourTurn' } },
-      { kind: 'charEncore', discardChar: true },
+      { kind: 'charEncore', discardChar: true, cond: { kind: 'otherCharsAtLeast', count: 2 } },
     ],
     auto: [{ trigger: 'onAttack', cxCombo: 'Stealthy Strong Attack', label: 'Standby Look 2', steps: [{ kind: 'lookTopPick', look: 2, pick: 1, filter: 'Any', restTo: 'waitingRoom' }] }],
   },
@@ -498,7 +498,7 @@ const CARD_SPECS = {
     cont: [
       { kind: 'earlyPlay', levelReduction: 1, cond: { kind: 'wrClimaxAtMost', count: 2 } },
       { kind: 'selfPower', amount: 1500, cond: { kind: 'otherCharsAtLeast', count: 2 } },
-      { kind: 'charEncore', discardChar: true },
+      { kind: 'charEncore', discardChar: true, cond: { kind: 'otherCharsAtLeast', count: 2 } },
     ],
     auto: [{ trigger: 'onPlayHand', optional: true, label: 'Heal 1', steps: [{ kind: 'heal' }] }],
   },

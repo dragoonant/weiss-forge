@@ -24,6 +24,7 @@ audio/masters/
 audio/raw/
 audio/raw-elevenlabs/
 video/raw/
+video/raw-local/
 *.pdf
 
 # Secrets & tokens

@@ -67,7 +67,7 @@ export type ContAbility =
   | { kind: 'earlyPlay'; levelReduction: number; cond: ConditionSpec }
   | { kind: 'cannotSideAttack' }
   | { kind: 'handLimitBonus'; amount: number }
-  | { kind: 'charEncore'; discardChar?: boolean; clockEncore?: boolean; stockCost?: number }
+  | { kind: 'charEncore'; discardChar?: boolean; clockEncore?: boolean; stockCost?: number; cond?: ConditionSpec }
   | { kind: 'cxAura'; power: number; soul: number };
 
 export type AutoTrigger =
@@ -248,8 +248,9 @@ export interface CombatContext {
   attackerSlot: StageSlotIndex;
   defenderSeat: Seat;
   attackType: AttackType;
+  sideAttackPenalty: number;
   triggerChecksRemaining: number;
-  shotActive: boolean;
+  shotCount: number;
   backupUsed: boolean;
   damageToDeal: number;
   damageCancelled: boolean;

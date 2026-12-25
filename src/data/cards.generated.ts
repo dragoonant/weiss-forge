@@ -2603,7 +2603,11 @@ export const CARDS: Record<string, CardDef> = {
       },
       {
         "kind": "charEncore",
-        "discardChar": true
+        "discardChar": true,
+        "cond": {
+          "kind": "otherCharsAtLeast",
+          "count": 2
+        }
       }
     ],
     "auto": [
@@ -3488,7 +3492,11 @@ export const CARDS: Record<string, CardDef> = {
       },
       {
         "kind": "charEncore",
-        "discardChar": true
+        "discardChar": true,
+        "cond": {
+          "kind": "otherCharsAtLeast",
+          "count": 2
+        }
       }
     ],
     "auto": [

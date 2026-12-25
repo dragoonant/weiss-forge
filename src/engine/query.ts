@@ -125,7 +125,7 @@ export function backSlotsAssisting(centerSlot: number): number[] {
   return [];
 }
 
-export function effectivePower(state: GameState, seat: Seat, slot: StageSlotIndex): number {
+export function rawEffectivePower(state: GameState, seat: Seat, slot: StageSlotIndex): number {
   const p = state.players[seat];
   const opp = state.players[opponent(seat)];
   const st = p.stage[slot];
@@ -187,7 +187,11 @@ export function effectivePower(state: GameState, seat: Seat, slot: StageSlotInde
   }
 
   power += st.tempPower + st.tempPowerOppTurn;
-  return Math.max(0, power);
+  return power;
+}
+
+export function effectivePower(state: GameState, seat: Seat, slot: StageSlotIndex): number {
+  return Math.max(0, rawEffectivePower(state, seat, slot));
 }
 
 export function effectiveSoul(
@@ -221,10 +225,15 @@ export function effectiveSoul(
   if (attackType === 'DIRECT') {
     soul += 1;
   } else if (attackType === 'SIDE' && slot <= 2) {
-    const oppSlot = opp.stage[opposingCenterSlot(slot)];
-    if (oppSlot) {
-      const oppDef = getCardDef(oppSlot.card.cardId);
-      soul -= oppDef.level;
+    // Use locked sideAttackPenalty if currently in this combat (WS CR 7.2.1.5.2)
+    if (state.combat && state.combat.attackerSeat === seat && state.combat.attackerSlot === slot && state.combat.attackType === 'SIDE') {
+      soul -= state.combat.sideAttackPenalty;
+    } else {
+      const oppSlot = opp.stage[opposingCenterSlot(slot)];
+      if (oppSlot) {
+        const oppDef = getCardDef(oppSlot.card.cardId);
+        soul -= oppDef.level;
+      }
     }
   }
 
@@ -471,7 +480,7 @@ export function getEncoreOptions(state: GameState, seat: Seat, slot: StageSlotIn
     opts.push({ id: 'encore-stock', label: 'Rule Encore (Pay 3 Stock)', kind: 'rule' });
   }
   for (const c of def.cont || []) {
-    if (c.kind === 'charEncore' && c.discardChar) {
+    if (c.kind === 'charEncore' && c.discardChar && evalCondition(state, seat, slot, c.cond)) {
       if (p.hand.some(h => getCardDef(h.cardId).type === 'Character')) {
         opts.push({ id: 'encore-discard', label: 'Character Encore (Discard 1 Character)', kind: 'char' });
       }
@@ -558,11 +567,12 @@ export function legalActions(state: GameState, seat: Seat): GameAction[] {
         }
       }
     }
-    // Stage swaps (only list useful non-redundant swaps)
+    // Stage swaps (include moves from higher slots into empty lower slots!)
     for (let from = 0; from < 5; from++) {
-      if (!p.stage[from]) continue;
       for (let to = from + 1; to < 5; to++) {
-        actions.push({ type: 'MOVE_STAGE', seat, fromSlot: from as StageSlotIndex, toSlot: to as StageSlotIndex });
+        if (p.stage[from] || p.stage[to]) {
+          actions.push({ type: 'MOVE_STAGE', seat, fromSlot: from as StageSlotIndex, toSlot: to as StageSlotIndex });
+        }
       }
     }
     return actions;

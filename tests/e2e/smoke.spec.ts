@@ -119,8 +119,10 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
     await page.locator('.wf-picker-footer .wf-btn-gold').click();
 
     const confirmBtn = page.locator('.wf-pending-panel .wf-btn-gold');
-    if (await confirmBtn.isVisible()) await confirmBtn.click();
-    await page.waitForTimeout(800);
+    await expect(confirmBtn).toBeVisible({ timeout: 5000 });
+    await confirmBtn.click();
+    await expect(page.locator('.wf-modal-backdrop')).toHaveCount(0, { timeout: 5000 });
+    await page.waitForTimeout(400);
 
     // If AI went first, wait briefly until player has a hand & phase
     const handCards = page.locator('.wf-hand-fan .wf-card');
@@ -151,8 +153,10 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
     await page.locator('.wf-picker-footer .wf-btn-gold').tap();
     await expect(page.locator('.wf-arena')).toBeVisible();
     const confirmBtn = page.locator('.wf-pending-panel .wf-btn-gold');
-    if (await confirmBtn.isVisible()) await confirmBtn.tap();
-    await page.waitForTimeout(700);
+    await expect(confirmBtn).toBeVisible({ timeout: 5000 });
+    await confirmBtn.tap();
+    await expect(page.locator('.wf-modal-backdrop')).toHaveCount(0, { timeout: 5000 });
+    await page.waitForTimeout(400);
     // Tap hand card -> never opens stuck zoom
     const firstCard = page.locator('.wf-hand-fan .wf-card').first();
     await firstCard.tap();

@@ -243,4 +243,47 @@ describe('Weiß Schwarz Core Rules (WS-01..WS-15)', () => {
     expect(replayed.turn).toBe(s.turn);
     expect(replayed.log.length).toBe(s.log.length);
   });
+
+  it('M3.5 Audit Regressions: Clock Level-Up before Draw-2, Rule 9.5 Zero-Power KO, Runner snapshot, View continuation mask', () => {
+    // 1. Clocking 7th card opens LEVEL_UP BEFORE drawing 2 cards
+    let s = finishMulligans(createMatch({ seed: 911, firstSeat: 0, deckIds: ['lycoris-duo', 'fate-heavens-feel'] }));
+    s.players[0].clock.push(...s.players[0].deck.splice(0, 6));
+    const handBefore = s.players[0].hand.length;
+    s = apply(s, { type: 'CLOCK_CARD', seat: 0, cardUid: s.players[0].hand[0].uid }).state;
+    expect(s.pending?.kind).toBe('LEVEL_UP');
+    expect(s.players[0].hand.length).toBe(handBefore - 1); // Has NOT drawn 2 yet!
+    s = apply(s, { type: 'SUBMIT_PENDING', seat: 0, choiceIds: [s.pending!.candidates[0].id] }).state;
+    expect(s.players[0].level.length).toBe(1);
+    expect(s.players[0].hand.length).toBe(handBefore + 1); // -1 clocked + 2 drawn AFTER Level Up!
+    expect(s.phase).toBe('MAIN');
+
+    // 2. View masks opponent pending continuation
+    const vOpp = view(
+      { ...s, pending: { id: 'p1', seat: 0, kind: 'OVERPLAY_CONFIRM', prompt: 'x', confirmLabel: 'y', min: 1, max: 1, candidates: [], continuation: { type: 'OVERPLAY_CONFIRM', data: { cardUid: 'secret' } } } },
+      1
+    );
+    expect(vOpp.pending?.continuation.type).toBe('HIDDEN');
+    expect(vOpp.pending?.continuation.data).toEqual({});
+
+    // 3. Rule 9.5 Zero-Power KO: LRC/W105-E001 (-1000 power) kills a 500-power opponent char
+    const mizuki = s.players[0].deck.find(c => c.cardId === 'LRC/W105-E001')!;
+    const rin500 = s.players[1].deck.find(c => c.cardId === 'FS/S77-E045')!; // 500 power!
+    s.players[0].deck = s.players[0].deck.filter(c => c.uid !== mizuki.uid);
+    s.players[0].hand.push(mizuki);
+    s.players[1].deck = s.players[1].deck.filter(c => c.uid !== rin500.uid);
+    s.players[1].stage[2] = { card: rin500, pose: 'STAND', tempPower: 0, tempSoul: 0, tempPowerOppTurn: 0, attackedThisTurn: false, enteredThisTurn: false, usedOncePerTurnIds: [] };
+    s = apply(s, { type: 'PLAY_CHARACTER', seat: 0, cardUid: mizuki.uid, slot: 0 }).state;
+    // 500 - 1000 = -500 <= 0 -> immediately sent to Waiting Room!
+    expect(s.players[1].stage[2]).toBeNull();
+    expect(s.players[1].waitingRoom.some(c => c.uid === rin500.uid)).toBe(true);
+
+    // 4. Runner snapshot: FS/S77-E054 in slot 0 moves ONCE to slot 1 and does NOT bounce back to slot 0
+    const runner = s.players[1].deck.find(c => c.cardId === 'FS/S77-E054')!;
+    s.players[1].deck = s.players[1].deck.filter(c => c.uid !== runner.uid);
+    s.players[1].stage[0] = { card: runner, pose: 'STAND', tempPower: 0, tempSoul: 0, tempPowerOppTurn: 0, attackedThisTurn: false, enteredThisTurn: false, usedOncePerTurnIds: [] };
+    s = apply(s, { type: 'ADVANCE_PHASE', seat: 0 }).state;
+    s = apply(s, { type: 'SKIP_CLIMAX', seat: 0 }).state;
+    expect(s.players[1].stage[0]).toBeNull();
+    expect(s.players[1].stage[1]?.card.uid).toBe(runner.uid);
+  });
 });

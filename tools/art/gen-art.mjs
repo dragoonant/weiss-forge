@@ -54,7 +54,16 @@ async function setFreeAfter(flag) {
   }).catch(() => {});
 }
 
-async function generateFluxImage(prompt, seed, aspect = '3:4') {
+const FEATURED_PRIORITY = [
+  'HOL/W104-E123',
+  'SFN/S108-E083',
+  'BTR/W107-E070',
+  'OSK/S107-TE10',
+  'LRC/W105-E003',
+  'FS/S77-E003',
+];
+
+async function generateFluxImageOnce(prompt, seed, aspect = '3:4') {
   const postRes = await fetch(`${FLUX_URL}/api/jobs`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -89,6 +98,20 @@ async function generateFluxImage(prompt, seed, aspect = '3:4') {
     }
   }
   throw new Error(`Flux job ${id} timed out`);
+}
+
+async function generateFluxImage(prompt, seed, aspect = '3:4') {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    try {
+      return await generateFluxImageOnce(prompt, seed + (attempt - 1) * 31, aspect);
+    } catch (err) {
+      lastErr = err;
+      console.warn(`  [retry ${attempt}/4] Flux error: ${String(err).slice(0, 140)} — waiting 10s...`);
+      await new Promise(r => setTimeout(r, 10_000));
+    }
+  }
+  throw lastErr;
 }
 
 async function encodeCardWebp(pngBuf, outPath, isClimax) {
@@ -239,7 +262,16 @@ async function main() {
     targets = allCards.filter(c => c.id === onlyId || c.name === onlyId);
     if (targets.length === 0) throw new Error(`Card not found: ${onlyId}`);
   } else {
-    targets = allCards.filter(c => force || !fs.existsSync(path.join(OUT_DIR, `${slugOf(c.id)}.webp`)));
+    targets = allCards
+      .filter(c => force || !fs.existsSync(path.join(OUT_DIR, `${slugOf(c.id)}.webp`)))
+      .sort((a, b) => {
+        const pa = FEATURED_PRIORITY.indexOf(a.id);
+        const pb = FEATURED_PRIORITY.indexOf(b.id);
+        if (pa >= 0 && pb >= 0) return pa - pb;
+        if (pa >= 0) return -1;
+        if (pb >= 0) return 1;
+        return 0;
+      });
   }
   if (Number.isFinite(limit)) targets = targets.slice(0, limit);
 

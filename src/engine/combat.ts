@@ -6,6 +6,7 @@ import {
   opponent,
   opposingCenterSlot,
   playerLevel,
+  rawEffectivePower,
   stageCharCount,
 } from './query';
 import type {
@@ -260,6 +261,31 @@ export function dealDamage(
   return { cancelled: false, dealt: taken.length };
 }
 
+/**
+ * WS CR 9.5 Rule Action: Any character on stage with <= 0 Power is immediately
+ * sent to its owner's Waiting Room (firing onStageToWR).
+ */
+export function checkZeroPowerRuleAction(state: GameState): void {
+  if (state.winner !== null) return;
+  for (const s of [0, 1] as Seat[]) {
+    const p = state.players[s];
+    for (let i = 0; i < 5; i++) {
+      const st = p.stage[i];
+      if (!st) continue;
+      if (rawEffectivePower(state, s, i as StageSlotIndex) <= 0) {
+        const card = st.card;
+        p.stage[i] = null;
+        p.waitingRoom.push(card);
+        pushLog(state, s, 'BATTLE_RESULT', `${getCardDef(card.cardId).name} drops to 0 Power and leaves Stage!`, {
+          cardId: card.cardId,
+          slot: i as StageSlotIndex,
+        });
+        triggerCardAutos(state, s, null, card.cardId, 'onStageToWR');
+      }
+    }
+  }
+}
+
 export function payCostImmediate(
   state: GameState,
   seat: Seat,
@@ -304,6 +330,25 @@ export function payCostImmediate(
     p.stage[sourceSlot] = null;
     p.memory.push(moved);
   }
+  if (cost.sacOtherStageToWR) {
+    // Sacrifice the lowest-power other stage character
+    let victimIdx = -1;
+    let lowestP = Infinity;
+    for (let i = 0; i < 5; i++) {
+      if (i === sourceSlot || !p.stage[i]) continue;
+      const pwr = rawEffectivePower(state, seat, i as StageSlotIndex);
+      if (pwr < lowestP) {
+        lowestP = pwr;
+        victimIdx = i;
+      }
+    }
+    if (victimIdx >= 0 && p.stage[victimIdx]) {
+      const moved = p.stage[victimIdx]!.card;
+      p.stage[victimIdx] = null;
+      p.waitingRoom.push(moved);
+      triggerCardAutos(state, seat, null, moved.cardId, 'onStageToWR');
+    }
+  }
   if (cost.cxToWR && p.climax) {
     p.waitingRoom.push(p.climax);
     p.climax = null;
@@ -329,6 +374,16 @@ export function executeEffectSteps(
   const opp = state.players[oppSeat];
 
   for (let idx = stepIndex; idx < steps.length; idx++) {
+    if (state.winner !== null) return;
+    // Audit Fix #1: Never overwrite an active pending prompt (e.g. LEVEL_UP)!
+    if (state.pending) {
+      state.pendingQueue.unshift({
+        type: 'RESUME_EFFECT_STEPS',
+        seat,
+        data: { seat, sourceSlot, sourceCardId, steps: steps.slice(idx) },
+      });
+      return;
+    }
     const step = steps[idx];
     const remainingSteps = steps.slice(idx + 1);
 
@@ -367,24 +422,41 @@ export function executeEffectSteps(
         const deckOwner = step.targetDeck === 'self' ? seat : oppSeat;
         const ownerP = state.players[deckOwner];
         let matches = 0;
+        // Audit Fix #4: hold milled cards in resolution so mid-mill Refresh cannot re-shuffle them!
+        const milled: CardInstance[] = [];
         for (let i = 0; i < step.mill; i++) {
           const c = takeTopDeckCard(state, deckOwner);
           if (!c) break;
           const def = getCardDef(c.cardId);
-          ownerP.waitingRoom.push(c);
+          ownerP.resolution.push(c);
+          milled.push(c);
           if (step.match === 'climax' && def.type === 'Climax') matches++;
           if (step.match === 'level0' && def.level === 0) matches++;
           if (step.match === 'soulTrigger' && def.triggers.includes('SOUL')) matches++;
         }
+        for (const c of milled) {
+          const rIdx = ownerP.resolution.findIndex(x => x.uid === c.uid);
+          if (rIdx >= 0) ownerP.resolution.splice(rIdx, 1);
+          ownerP.waitingRoom.push(c);
+        }
         applyPendingRefreshPoints(state, deckOwner);
-        if (matches > 0) {
+        if (matches > 0 && state.winner === null) {
           dealDamage(state, oppSeat, matches * step.dmgPerMatch, seat, true, sourceCardId);
         }
         break;
       }
       case 'draw': {
         if (step.count > 0) drawCards(state, seat, step.count, true);
+        if (state.winner !== null) return;
         if (step.thenDiscard && step.thenDiscard > 0 && p.hand.length > 0) {
+          if (state.pending) {
+            state.pendingQueue.unshift({
+              type: 'RESUME_EFFECT_STEPS',
+              seat,
+              data: { seat, sourceSlot, sourceCardId, steps: [{ kind: 'draw', count: 0, thenDiscard: step.thenDiscard }, ...remainingSteps] },
+            });
+            return;
+          }
           const count = Math.min(step.thenDiscard, p.hand.length);
           state.pending = {
             id: `disc-${state.actionCount}-${idx}`,
@@ -478,7 +550,17 @@ export function executeEffectSteps(
         for (let i = 0; i < step.look; i++) {
           const c = takeTopDeckCard(state, seat);
           if (!c) break;
+          p.resolution.push(c);
           revealed.push(c);
+        }
+        for (const c of revealed) {
+          const rIdx = p.resolution.findIndex(x => x.uid === c.uid);
+          if (rIdx >= 0) p.resolution.splice(rIdx, 1);
+        }
+        // Audit Fix #12: if deckout ended game mid-loop, dump to WR and stop
+        if (state.winner !== null) {
+          p.waitingRoom.push(...revealed);
+          return;
         }
         if (revealed.length === 0) break;
         const eligible = revealed.filter(c => {
@@ -520,16 +602,24 @@ export function executeEffectSteps(
       }
       case 'millAndSalvageByLevel': {
         let total = 0;
+        const milled: CardInstance[] = [];
         for (let i = 0; i < step.mill; i++) {
           const c = takeTopDeckCard(state, seat);
           if (!c) break;
           const d = getCardDef(c.cardId);
-          p.waitingRoom.push(c);
+          p.resolution.push(c);
+          milled.push(c);
           if (step.mode === 'totalLevel') total += d.type === 'Climax' ? 0 : d.level;
           else if (step.mode === 'soulCount') total += d.triggers.includes('SOUL') ? 1 : 0;
           else if (step.mode === 'charCount') total += d.type === 'Character' ? 1 : 0;
         }
+        for (const c of milled) {
+          const rIdx = p.resolution.findIndex(x => x.uid === c.uid);
+          if (rIdx >= 0) p.resolution.splice(rIdx, 1);
+          p.waitingRoom.push(c);
+        }
         applyPendingRefreshPoints(state, seat);
+        if (state.winner !== null) return;
         pushLog(state, seat, 'SALVAGE', `${p.name} mills ${step.mill} (max salvage Level ${total}).`, {
           cardId: sourceCardId,
           amount: total,
@@ -541,9 +631,16 @@ export function executeEffectSteps(
       case 'mill': {
         const tSeat = step.target === 'self' ? seat : oppSeat;
         const tp = state.players[tSeat];
+        const milled: CardInstance[] = [];
         for (let i = 0; i < step.count; i++) {
           const c = takeTopDeckCard(state, tSeat);
           if (!c) break;
+          tp.resolution.push(c);
+          milled.push(c);
+        }
+        for (const c of milled) {
+          const rIdx = tp.resolution.findIndex(x => x.uid === c.uid);
+          if (rIdx >= 0) tp.resolution.splice(rIdx, 1);
           tp.waitingRoom.push(c);
         }
         applyPendingRefreshPoints(state, tSeat);
@@ -584,6 +681,7 @@ export function executeEffectSteps(
             slot: target.slot,
             amount: amt,
           });
+          checkZeroPowerRuleAction(state);
           break;
         }
         state.pending = {
@@ -739,6 +837,7 @@ export function executeEffectSteps(
               } else {
                 oppSt.pose = 'REVERSE';
                 pushLog(state, seat, 'BATTLE_RESULT', `Level Bomb reverses ${oDef.name}!`, { cardId: oppSt.card.cardId });
+                triggerCardAutos(state, oppSeat, oppIdx, oppSt.card.cardId, 'onReversed');
               }
             }
           }
@@ -756,7 +855,10 @@ export function executeEffectSteps(
         opp.stage[t.slot] = null;
         if (step.dest === 'memory') opp.memory.push(card);
         else if (step.dest === 'stock') opp.stock.push(card);
-        else opp.waitingRoom.push(card);
+        else {
+          opp.waitingRoom.push(card);
+          triggerCardAutos(state, oppSeat, null, card.cardId, 'onStageToWR');
+        }
         pushLog(state, seat, 'BATTLE_RESULT', `Anti-Early-Play removes ${getCardDef(card.cardId).name} to ${step.dest}!`, { cardId: card.cardId });
         break;
       }
@@ -868,11 +970,17 @@ export function executeEffectSteps(
           p.stage[sourceSlot] = null;
           p.memory.push(card);
         } else {
-          // If triggered from an Event just placed in WR, move that event to Memory
-          const evIdx = p.waitingRoom.findIndex(c => c.cardId === sourceCardId);
-          if (evIdx >= 0) {
-            const [ev] = p.waitingRoom.splice(evIdx, 1);
+          // Move played Event from resolution (or WR fallback) to Memory
+          const resIdx = p.resolution.findIndex(c => c.cardId === sourceCardId);
+          if (resIdx >= 0) {
+            const [ev] = p.resolution.splice(resIdx, 1);
             p.memory.push(ev);
+          } else {
+            const evIdx = p.waitingRoom.findIndex(c => c.cardId === sourceCardId);
+            if (evIdx >= 0) {
+              const [ev] = p.waitingRoom.splice(evIdx, 1);
+              p.memory.push(ev);
+            }
           }
         }
         break;
@@ -1050,6 +1158,16 @@ export function commitAutoAbility(
     // Pay non-hand parts of cost now
     const restCost: AbilityCost = { ...cost, discard: 0, discardChar: 0, discardClimax: 0, clockHand: 0 };
     payCostImmediate(state, seat, slot, restCost);
+    if (state.winner !== null) return;
+    if (state.pending) {
+      // LEVEL_UP opened from clockTop -> resume hand cost after LEVEL_UP!
+      state.pendingQueue.unshift({
+        type: 'RUN_AUTO',
+        seat,
+        data: { slot, cardId, ability: { ...ab, cost: { discard: cost.discard, discardChar: cost.discardChar, discardClimax: cost.discardClimax, clockHand: cost.clockHand }, optional: false }, key },
+      });
+      return;
+    }
 
     state.pending = {
       id: `cost-hand-${state.actionCount}-${seat}`,

@@ -16,6 +16,8 @@ import {
 } from './query';
 import {
   applyPendingRefreshPoints,
+  checkRefreshInterrupt,
+  checkZeroPowerRuleAction,
   commitAutoAbility,
   dealDamage,
   drawCards,
@@ -237,6 +239,26 @@ function advancePendingQueue(state: GameState): void {
     const next = state.pendingQueue.shift()!;
     if (next.type === 'LEVEL_UP') {
       openLevelUpPrompt(state, next.seat);
+    } else if (next.type === 'RESUME_EFFECT_STEPS') {
+      const d = next.data as { seat: Seat; sourceSlot: StageSlotIndex | null; sourceCardId: string; steps: EffectStep[] };
+      executeEffectSteps(state, d.seat, d.sourceSlot, d.sourceCardId, d.steps, 0);
+    } else if (next.type === 'CONTINUE_CLOCK_DRAW_2') {
+      drawCards(state, next.seat, 2, false);
+      if (state.winner === null) {
+        state.phase = 'MAIN';
+        pushLog(state, next.seat, 'PHASE_CHANGE', `Main Phase — play Characters, Events, Move Stage, or use ACT abilities.`);
+      }
+    } else if (next.type === 'FINISH_EVENT_RESOLUTION') {
+      const d = next.data as { seat: Seat; eventUid: string };
+      const ep = state.players[d.seat];
+      const idx = ep.resolution.findIndex(c => c.uid === d.eventUid);
+      if (idx >= 0) {
+        const [ev] = ep.resolution.splice(idx, 1);
+        ep.waitingRoom.push(ev);
+      }
+    } else if (next.type === 'RUN_ACT_EXEC') {
+      const d = next.data as { seat: Seat; slot: StageSlotIndex; actIndex: number };
+      executeActBody(state, d.seat, d.slot, d.actIndex);
     } else if (next.type === 'RUN_AUTO') {
       const d = next.data as { slot: StageSlotIndex | null; cardId: string; ability: AutoAbility; key: string };
       startAutoAbility(state, next.seat, d.slot, d.cardId, d.ability, d.key);
@@ -324,7 +346,7 @@ function continueTriggerStep(state: GameState): void {
     } else if (icon === 'RETURN') {
       triggerSteps.push({ kind: 'bounceOpponent' });
     } else if (icon === 'SHOT') {
-      combat.shotActive = true;
+      combat.shotCount += 1;
     }
   }
 
@@ -339,11 +361,21 @@ function continueTriggerStep(state: GameState): void {
 
   applyPendingRefreshPoints(state, seat);
 
-  // Queue continuation back to trigger step (if twin drive) or counter step
-  state.pendingQueue.push({ type: 'CONTINUE_ATTACK_TRIGGER', seat, data: {} });
-
-  if (triggerSteps.length > 0 && !state.pending) {
-    executeEffectSteps(state, seat, combat.attackerSlot, card.cardId, triggerSteps, 0);
+  // Audit Fix #3: Preserve triggerSteps even if Refresh Penalty opened LEVEL_UP!
+  if (triggerSteps.length > 0) {
+    if (state.pending) {
+      state.pendingQueue.push({
+        type: 'RESUME_EFFECT_STEPS',
+        seat,
+        data: { seat, sourceSlot: combat.attackerSlot, sourceCardId: card.cardId, steps: triggerSteps },
+      });
+      state.pendingQueue.push({ type: 'CONTINUE_ATTACK_TRIGGER', seat, data: {} });
+    } else {
+      state.pendingQueue.push({ type: 'CONTINUE_ATTACK_TRIGGER', seat, data: {} });
+      executeEffectSteps(state, seat, combat.attackerSlot, card.cardId, triggerSteps, 0);
+    }
+  } else {
+    state.pendingQueue.push({ type: 'CONTINUE_ATTACK_TRIGGER', seat, data: {} });
   }
   advancePendingQueue(state);
 }
@@ -360,6 +392,12 @@ function beginCounterStep(state: GameState): void {
   state.phase = 'ATTACK_COUNTER';
   const defSeat = combat.defenderSeat;
   const defPlayer = state.players[defSeat];
+  const oppSlot = opposingCenterSlot(combat.attackerSlot);
+  // Audit Fix #12: if defending character was bounced by Wind trigger, skip Counter Step
+  if (!defPlayer.stage[oppSlot]) {
+    beginDamageStep(state);
+    return;
+  }
   const backups = defPlayer.hand.filter(c => canUseBackup(state, defSeat, c.uid).ok);
 
   if (backups.length === 0) {
@@ -367,7 +405,6 @@ function beginCounterStep(state: GameState): void {
     return;
   }
 
-  const oppSlot = opposingCenterSlot(combat.attackerSlot);
   const atkPower = effectivePower(state, combat.attackerSeat, combat.attackerSlot);
   const defPower = effectivePower(state, defSeat, oppSlot);
 
@@ -417,10 +454,12 @@ function beginDamageStep(state: GameState): void {
     const res = dealDamage(state, defSeat, soul, atkSeat, false, atkSlot?.card.cardId);
     combat.damageCancelled = res.cancelled;
 
-    // SHOT trigger burn 1 on cancel!
-    if (res.cancelled && combat.shotActive && state.winner === null) {
-      pushLog(state, atkSeat, 'BURN_DAMAGE', `SHOT Trigger activates! Deals 1 burn damage!`);
-      dealDamage(state, defSeat, 1, atkSeat, true, atkSlot?.card.cardId);
+    // Audit Fix #8: SHOT trigger loops shotCount times on cancel (supports Twin Drive double Shot!)
+    if (res.cancelled && combat.shotCount > 0 && state.winner === null) {
+      for (let sc = 0; sc < combat.shotCount && state.winner === null; sc++) {
+        pushLog(state, atkSeat, 'BURN_DAMAGE', `SHOT Trigger activates! Deals 1 burn damage!`);
+        dealDamage(state, defSeat, 1, atkSeat, true, atkSlot?.card.cardId);
+      }
     }
 
     // Card on-cancel burn (e.g. Chainsaw Man)
@@ -508,7 +547,9 @@ function beginBattleStep(state: GameState): void {
     }
   }
 
-  // Finish this attack and return to ATTACK_DECLARE
+  // Clear per-battle Backup lock & finish this attack
+  const atkSlotRef = state.players[atkSeat].stage[atkSlotIdx];
+  if (atkSlotRef) atkSlotRef.noBackupThisBattle = false;
   state.combat = null;
   if (state.winner === null) {
     state.phase = 'ATTACK_DECLARE';
@@ -713,7 +754,7 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
       break;
     }
     case 'COST_HAND_PAID': {
-      const d = cont.data as { slot: StageSlotIndex | null; cardId: string; isClock: boolean; steps: EffectStep[] };
+      const d = cont.data as { slot: StageSlotIndex | null; cardId: string; isClock: boolean; steps: EffectStep[]; actIndex?: number };
       for (const uid of unique) {
         const idx = p.hand.findIndex(c => c.uid === uid);
         if (idx >= 0) {
@@ -723,7 +764,15 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
         }
       }
       if (d.isClock) enqueueLevelUpIfNeeded(state, seat);
-      executeEffectSteps(state, seat, d.slot, d.cardId, d.steps, 0);
+      if (d.actIndex !== undefined && d.slot !== null) {
+        if (state.pending) {
+          state.pendingQueue.push({ type: 'RUN_ACT_EXEC', seat, data: { seat, slot: d.slot, actIndex: d.actIndex } });
+        } else {
+          executeActBody(state, seat, d.slot, d.actIndex);
+        }
+      } else {
+        executeEffectSteps(state, seat, d.slot, d.cardId, d.steps, 0);
+      }
       advancePendingQueue(state);
       break;
     }
@@ -752,6 +801,9 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
         }
       }
       shuffleInPlace(p.deck, state);
+      // Audit Fix #12: if search removed the final card from deck, trigger Refresh!
+      checkRefreshInterrupt(state, seat);
+      applyPendingRefreshPoints(state, seat);
       executeEffectSteps(state, seat, d.sourceSlot, d.sourceCardId, d.remainingSteps, 0);
       advancePendingQueue(state);
       break;
@@ -820,6 +872,7 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
             slot: cand.slot,
             amount: d.power,
           });
+          checkZeroPowerRuleAction(state);
         }
       }
       executeEffectSteps(state, seat, d.sourceSlot, d.sourceCardId, d.remainingSteps, 0);
@@ -854,11 +907,12 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
         const idx = p.waitingRoom.findIndex(c => c.uid === uid);
         if (idx >= 0) {
           const [card] = p.waitingRoom.splice(idx, 1);
-          // Place in first open slot (preferring Center Stage for beatsticks, Back Stage for assists)
+          // Audit Fix #8: Never overwrite the currently attacking character mid-Trigger Step!
+          const activeAtkSlot = state.combat?.attackerSeat === seat ? state.combat.attackerSlot : -1;
           const def = getCardDef(card.cardId);
           const isBackAssist = (def.cont || []).some(c => c.kind === 'assistPower' || c.kind === 'assistLevel');
           const prefOrder: StageSlotIndex[] = isBackAssist ? [3, 4, 0, 1, 2] : [0, 1, 2, 3, 4];
-          let chosenSlot: StageSlotIndex = prefOrder[0];
+          let chosenSlot: StageSlotIndex = prefOrder.find(s => s !== activeAtkSlot) ?? prefOrder[0];
           for (const s of prefOrder) {
             if (p.stage[s] === null) {
               chosenSlot = s;
@@ -866,7 +920,9 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
             }
           }
           if (p.stage[chosenSlot]) {
-            p.waitingRoom.push(p.stage[chosenSlot]!.card);
+            const replaced = p.stage[chosenSlot]!.card;
+            p.waitingRoom.push(replaced);
+            triggerCardAutos(state, seat, null, replaced.cardId, 'onStageToWR');
           }
           p.stage[chosenSlot] = makeStageSlot(card, 'REST');
           pushLog(state, seat, 'PLAY_CHAR', `STANDBY summons ${def.name} onto Slot ${chosenSlot + 1} as REST!`, {
@@ -918,21 +974,39 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
         const def = getCardDef(st.card.cardId);
         if (pick === 'encore-stock' && ep.stock.length >= 3) {
           payStock(state, d.seat, 3);
-          st.pose = 'REST';
+          // Audit Fix #11: Reset stage slot state cleanly when returning via Encore
+          ep.stage[d.slot] = makeStageSlot(st.card, 'REST');
           pushLog(state, d.seat, 'ENCORE', `${ep.name} pays 3 Stock to Encore ${def.name} as REST!`, {
             cardId: st.card.cardId,
             slot: d.slot,
           });
         } else if (pick === 'encore-discard') {
-          const chIdx = ep.hand.findIndex(c => getCardDef(c.cardId).type === 'Character');
-          if (chIdx >= 0) {
-            const [disc] = ep.hand.splice(chIdx, 1);
+          const handChars = ep.hand.filter(c => getCardDef(c.cardId).type === 'Character');
+          if (handChars.length === 1) {
+            const idx = ep.hand.findIndex(c => c.uid === handChars[0].uid);
+            const [disc] = ep.hand.splice(idx, 1);
             ep.waitingRoom.push(disc);
-            st.pose = 'REST';
+            ep.stage[d.slot] = makeStageSlot(st.card, 'REST');
             pushLog(state, d.seat, 'ENCORE', `${ep.name} discards ${getCardDef(disc.cardId).name} for Character Encore on ${def.name}!`, {
               cardId: st.card.cardId,
               slot: d.slot,
             });
+          } else if (handChars.length > 1) {
+            state.pending = {
+              id: `encore-disc-${state.actionCount}-${d.seat}`,
+              seat: d.seat,
+              kind: 'HAND_DISCARD',
+              prompt: `Character Encore (${def.name}): Choose 1 Character from your hand to discard.`,
+              confirmLabel: 'Discard & Encore',
+              min: 1,
+              max: 1,
+              candidates: handChars.map(c => {
+                const cd = getCardDef(c.cardId);
+                return { id: c.uid, uid: c.uid, cardId: c.cardId, label: cd.name, sublabel: `Lv ${cd.level}/${cd.cost}` };
+              }),
+              continuation: { type: 'ENCORE_DISCARD_PAID', data: { seat: d.seat, slot: d.slot } },
+            };
+            return { ok: true, state };
           } else {
             ep.stage[d.slot] = null;
             ep.waitingRoom.push(st.card);
@@ -946,6 +1020,24 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
           });
           triggerCardAutos(state, d.seat, null, st.card.cardId, 'onStageToWR');
         }
+      }
+      state.pendingQueue.push({ type: 'CONTINUE_ENCORE', seat: state.activeSeat, data: {} });
+      advancePendingQueue(state);
+      break;
+    }
+    case 'ENCORE_DISCARD_PAID': {
+      const d = cont.data as { seat: Seat; slot: StageSlotIndex };
+      const ep = state.players[d.seat];
+      const st = ep.stage[d.slot];
+      const idx = ep.hand.findIndex(c => c.uid === unique[0]);
+      if (idx >= 0 && st) {
+        const [disc] = ep.hand.splice(idx, 1);
+        ep.waitingRoom.push(disc);
+        ep.stage[d.slot] = makeStageSlot(st.card, 'REST');
+        pushLog(state, d.seat, 'ENCORE', `${ep.name} discards ${getCardDef(disc.cardId).name} for Character Encore on ${getCardDef(st.card.cardId).name}!`, {
+          cardId: st.card.cardId,
+          slot: d.slot,
+        });
       }
       state.pendingQueue.push({ type: 'CONTINUE_ENCORE', seat: state.activeSeat, data: {} });
       advancePendingQueue(state);
@@ -1033,11 +1125,16 @@ export function apply(prevState: GameState, action: GameAction): ApplyResult {
         cardId: card.cardId,
         amount: p.clock.length,
       });
+      // Audit Fix #2: If clocking triggers LEVEL_UP, resolve Level Up BEFORE drawing 2 cards!
       enqueueLevelUpIfNeeded(state, seat);
-      drawCards(state, seat, 2, false);
-      if (state.winner === null) {
-        state.phase = 'MAIN';
-        pushLog(state, seat, 'PHASE_CHANGE', `Main Phase — play Characters, Events, Move Stage, or use ACT abilities.`);
+      if (state.pending) {
+        state.pendingQueue.push({ type: 'CONTINUE_CLOCK_DRAW_2', seat, data: {} });
+      } else {
+        drawCards(state, seat, 2, false);
+        if (state.winner === null) {
+          state.phase = 'MAIN';
+          pushLog(state, seat, 'PHASE_CHANGE', `Main Phase — play Characters, Events, Move Stage, or use ACT abilities.`);
+        }
       }
       advancePendingQueue(state);
       return { ok: true, state };
@@ -1097,9 +1194,11 @@ export function apply(prevState: GameState, action: GameAction): ApplyResult {
       const [card] = p.hand.splice(idx, 1);
       const def = getCardDef(card.cardId);
       if (def.cost > 0) payStock(state, seat, def.cost);
-      p.waitingRoom.push(card);
+      // Audit Fix #4: Hold played Event in Resolution Zone until its effect finishes!
+      p.resolution.push(card);
       pushLog(state, seat, 'PLAY_EVENT', `${p.name} plays Event: ${def.name}!`, { cardId: card.cardId });
       triggerCardAutos(state, seat, null, card.cardId, 'onPlayHand');
+      state.pendingQueue.push({ type: 'FINISH_EVENT_RESOLUTION', seat, data: { seat, eventUid: card.uid } });
       advancePendingQueue(state);
       return { ok: true, state };
     }
@@ -1109,46 +1208,42 @@ export function apply(prevState: GameState, action: GameAction): ApplyResult {
       const st = p.stage[action.slot]!;
       const def = getCardDef(st.card.cardId);
       const act = def.act![action.actIndex];
+      const cost = act.cost;
 
-      payCostImmediate(state, seat, action.slot, act.cost);
-
-      if (act.kind === 'brainstorm') {
-        const flipN = act.flipCount ?? 4;
-        let cxHits = 0;
-        const flippedNames: string[] = [];
-        for (let i = 0; i < flipN; i++) {
-          const c = takeTopDeckCard(state, seat);
-          if (!c) break;
+      // Audit Fix #6: Pay hand costs interactively on USE_ACT!
+      if (cost && (cost.discard || cost.discardChar || cost.discardClimax || cost.clockHand)) {
+        const reqCount = cost.discard || cost.discardChar || cost.discardClimax || cost.clockHand || 1;
+        const isClock = !!cost.clockHand;
+        const eligible = p.hand.filter(c => {
           const d = getCardDef(c.cardId);
-          flippedNames.push(d.name);
-          p.waitingRoom.push(c);
-          if (d.type === 'Climax') cxHits++;
-        }
-        applyPendingRefreshPoints(state, seat);
-        pushLog(
-          state,
-          seat,
-          'BRAINSTORM',
-          `Brainstorm (${def.name}): flipped ${flipN}, hit ${cxHits} Climax${cxHits === 1 ? '' : 'es'}!`,
-          { cardId: st.card.cardId, slot: action.slot, amount: cxHits }
-        );
-        if (cxHits > 0) {
-          const reward = act.brainstormReward ?? 'salvage';
-          const steps: EffectStep[] = [];
-          if (reward === 'search') steps.push({ kind: 'searchDeck', count: cxHits, cardType: 'Character' });
-          else if (reward === 'draw') steps.push({ kind: 'draw', count: cxHits });
-          else steps.push({ kind: 'salvage', count: cxHits, cardType: 'Character' });
-          executeEffectSteps(state, seat, action.slot, st.card.cardId, steps, 0);
-        }
-      } else {
-        pushLog(state, seat, 'ACT_ABILITY', `${def.name} activates ${act.label}!`, {
-          cardId: st.card.cardId,
-          slot: action.slot,
+          if (cost.discardChar) return d.type === 'Character';
+          if (cost.discardClimax) return d.type === 'Climax';
+          return true;
         });
-        if (act.steps) {
-          executeEffectSteps(state, seat, action.slot, st.card.cardId, act.steps, 0);
-        }
+        if (eligible.length < reqCount) return { ok: false, state: prevState, reason: 'Cannot pay hand cost.' };
+        payCostImmediate(state, seat, action.slot, { ...cost, discard: 0, discardChar: 0, discardClimax: 0, clockHand: 0 });
+        state.pending = {
+          id: `act-cost-${state.actionCount}-${seat}`,
+          seat,
+          kind: 'HAND_DISCARD',
+          prompt: `${def.name}: Choose ${reqCount} card(s) to ${isClock ? 'Clock' : 'discard'} for ${act.label}.`,
+          confirmLabel: isClock ? 'Put in Clock' : `Discard ${reqCount}`,
+          min: reqCount,
+          max: reqCount,
+          candidates: eligible.map(c => {
+            const d = getCardDef(c.cardId);
+            return { id: c.uid, uid: c.uid, cardId: c.cardId, label: d.name, sublabel: `Lv ${d.level} ${d.type}` };
+          }),
+          continuation: {
+            type: 'COST_HAND_PAID',
+            data: { seat, slot: action.slot, cardId: st.card.cardId, isClock, steps: [], actIndex: action.actIndex },
+          },
+        };
+        return { ok: true, state };
       }
+
+      payCostImmediate(state, seat, action.slot, cost);
+      executeActBody(state, seat, action.slot, action.actIndex);
       advancePendingQueue(state);
       return { ok: true, state };
     }
@@ -1199,13 +1294,18 @@ export function apply(prevState: GameState, action: GameAction): ApplyResult {
       p.attacksDeclaredThisTurn += 1;
 
       const oppSeat = opponent(seat);
+      const oppFacing = state.players[oppSeat].stage[opposingCenterSlot(action.slot)];
+      const sidePenalty =
+        action.attackType === 'SIDE' && oppFacing ? getCardDef(oppFacing.card.cardId).level : 0;
+
       state.combat = {
         attackerSeat: seat,
         attackerSlot: action.slot,
         defenderSeat: oppSeat,
         attackType: action.attackType,
+        sideAttackPenalty: sidePenalty,
         triggerChecksRemaining: 1,
-        shotActive: false,
+        shotCount: 0,
         backupUsed: false,
         damageToDeal: 0,
         damageCancelled: false,
@@ -1224,9 +1324,9 @@ export function apply(prevState: GameState, action: GameAction): ApplyResult {
         }
       );
 
-      // Fire attacker's onAttack AUTO & CXCOMBO triggers before Trigger Step
-      state.pendingQueue.push({ type: 'CONTINUE_ATTACK_TRIGGER', seat, data: {} });
+      // Audit Fix #5: Fire ALL onAttack AUTO & CXCOMBO triggers BEFORE queuing Trigger Step!
       triggerCardAutos(state, seat, action.slot, st.card.cardId, 'onAttack');
+      state.pendingQueue.push({ type: 'CONTINUE_ATTACK_TRIGGER', seat, data: {} });
       advancePendingQueue(state);
       return { ok: true, state };
     }
@@ -1240,14 +1340,76 @@ export function apply(prevState: GameState, action: GameAction): ApplyResult {
   }
 }
 
+function executeActBody(state: GameState, seat: Seat, slot: StageSlotIndex, actIndex: number): void {
+  const p = state.players[seat];
+  const st = p.stage[slot];
+  // Card might have sacrificed itself as part of cost; read cardId from WR top if gone
+  const cardId = st ? st.card.cardId : p.waitingRoom[p.waitingRoom.length - 1]?.cardId;
+  if (!cardId) return;
+  const def = getCardDef(cardId);
+  const act = (def.act || [])[actIndex];
+  if (!act) return;
+
+  if (act.kind === 'brainstorm') {
+    const flipN = act.flipCount ?? 4;
+    let cxHits = 0;
+    // Audit Fix #4: hold flipped cards in resolution so mid-Brainstorm Refresh cannot re-flip them!
+    const flipped: CardInstance[] = [];
+    for (let i = 0; i < flipN; i++) {
+      const c = takeTopDeckCard(state, seat);
+      if (!c) break;
+      const d = getCardDef(c.cardId);
+      p.resolution.push(c);
+      flipped.push(c);
+      if (d.type === 'Climax') cxHits++;
+    }
+    for (const c of flipped) {
+      const rIdx = p.resolution.findIndex(x => x.uid === c.uid);
+      if (rIdx >= 0) p.resolution.splice(rIdx, 1);
+      p.waitingRoom.push(c);
+    }
+    applyPendingRefreshPoints(state, seat);
+    pushLog(
+      state,
+      seat,
+      'BRAINSTORM',
+      `Brainstorm (${def.name}): flipped ${flipped.length}, hit ${cxHits} Climax${cxHits === 1 ? '' : 'es'}!`,
+      { cardId, slot, amount: cxHits }
+    );
+    if (cxHits > 0 && state.winner === null) {
+      const reward = act.brainstormReward ?? 'salvage';
+      const steps: EffectStep[] = [];
+      if (reward === 'search') steps.push({ kind: 'searchDeck', count: cxHits, cardType: 'Character' });
+      else if (reward === 'draw') steps.push({ kind: 'draw', count: cxHits });
+      else steps.push({ kind: 'salvage', count: cxHits, cardType: 'Character' });
+      executeEffectSteps(state, seat, st ? slot : null, cardId, steps, 0);
+    }
+  } else {
+    pushLog(state, seat, 'ACT_ABILITY', `${def.name} activates ${act.label}!`, {
+      cardId,
+      slot,
+    });
+    if (act.steps) {
+      executeEffectSteps(state, seat, st ? slot : null, cardId, act.steps, 0);
+    }
+  }
+}
+
 function enterAttackPhase(state: GameState, activeSeat: Seat): void {
   state.phase = 'ATTACK_DECLARE';
   const oppSeat = opponent(activeSeat);
-  // Fire opponent's onOppAttackPhaseStart (e.g. Center Runners!)
+  // Audit Fix #10: Snapshot Center Stage characters before firing onOppAttackPhaseStart so Runners never double-trigger!
   const opp = state.players[oppSeat];
+  const snapshot: Array<{ slot: StageSlotIndex; cardId: string; uid: string }> = [];
   for (let i = 0; i < 3; i++) {
     const st = opp.stage[i];
-    if (st) triggerCardAutos(state, oppSeat, i as StageSlotIndex, st.card.cardId, 'onOppAttackPhaseStart');
+    if (st) snapshot.push({ slot: i as StageSlotIndex, cardId: st.card.cardId, uid: st.card.uid });
+  }
+  for (const item of snapshot) {
+    const curSlotIdx = opp.stage.findIndex(s => s?.card.uid === item.uid);
+    if (curSlotIdx >= 0 && curSlotIdx <= 2) {
+      triggerCardAutos(state, oppSeat, curSlotIdx as StageSlotIndex, item.cardId, 'onOppAttackPhaseStart');
+    }
   }
   pushLog(state, activeSeat, 'PHASE_CHANGE', `Attack Phase — declare attacks with STAND Center Stage characters.`);
   advancePendingQueue(state);
@@ -1306,6 +1468,7 @@ export function view(state: GameState, viewerSeat: Seat): GameView {
           ...state.pending,
           candidates: [],
           heldCards: undefined,
+          continuation: { type: 'HIDDEN', data: {} },
           prompt: `Waiting for ${state.players[state.pending.seat].name}...`,
         }
       : null;
