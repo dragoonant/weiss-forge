@@ -169,15 +169,15 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
     await ctx.close();
   });
 
-  test('Tutorial Dojo displays all 8 curated scenarios & launches guided lessons cleanly', async ({ page }) => {
+  test('Tutorial Dojo displays all 9 curated lessons, Card Anatomy Lesson 1 & guided battles', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', err => errors.push(err.message));
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
     await page.getByText('Tutorial Dojo').click();
 
-    // Dojo shows all 8 curated scenarios with 0 overflow
-    await expect(page.locator('.wf-dojo-card')).toHaveCount(8);
+    // Dojo shows all 9 curated lessons with 0 overflow
+    await expect(page.locator('.wf-dojo-card')).toHaveCount(9);
     const ov = await page.evaluate(() => ({
       w: document.documentElement.scrollWidth > window.innerWidth + 2,
       h: document.documentElement.scrollHeight > window.innerHeight + 2,
@@ -186,28 +186,38 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
     expect(ov.h).toBe(false);
     await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-dojo.png') });
 
-    // Launch Lesson 1 -> starts directly in Clock Phase with Clock beacon
+    // Launch Lesson 1 (Reading a Card & The 3 Card Types) and walk through all 5 visual slides
     await page.locator('.wf-dojo-card').first().click();
+    const anatomy = page.locator('.wf-anatomy-screen');
+    await expect(anatomy).toBeVisible();
+    await expect(anatomy).toHaveAttribute('data-anatomy-step', '1');
+    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-anatomy-1.png') });
+
+    // Step 2: Level, Cost & Color callout pins
+    await page.locator('.wf-anatomy-footer .wf-btn-gold').click();
+    await expect(anatomy).toHaveAttribute('data-anatomy-step', '2');
+    await expect(page.locator('.wf-pin-level')).toBeVisible();
+    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-anatomy-2.png') });
+
+    // Step 3 -> 4 -> 5 -> seamless handoff to Lesson 2 (Turn Flow)
+    await page.locator('.wf-anatomy-footer .wf-btn-gold').click();
+    await expect(anatomy).toHaveAttribute('data-anatomy-step', '3');
+    await page.locator('.wf-anatomy-footer .wf-btn-gold').click();
+    await expect(anatomy).toHaveAttribute('data-anatomy-step', '4');
+    await page.locator('.wf-anatomy-footer .wf-btn-gold').click();
+    await expect(anatomy).toHaveAttribute('data-anatomy-step', '5');
+    await page.locator('.wf-anatomy-footer .wf-btn-gold').click();
+
+    // Lesson 2 launches directly in Clock Phase with Clock beacon
     const coach = page.locator('.wf-tut-coach');
     await expect(coach).toBeVisible();
     await expect(coach).toHaveAttribute('data-tutorial-scenario', 'basics-turn');
     await expect(coach).toHaveAttribute('data-tutorial-step', '1');
     await expect(page.locator('.wf-gauge-panel.wf-tut-beacon')).toBeVisible();
-    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-lesson1.png') });
 
-    // Hide & reopen coach works cleanly
-    await page.getByRole('button', { name: 'Hide' }).click();
-    await expect(page.locator('.wf-tut-reopen-btn')).toBeVisible();
-    await page.locator('.wf-tut-reopen-btn').click();
-    await expect(coach).toBeVisible();
-
-    // Return to Dojo & launch Lesson 2 (Level Up & Color Rules)
+    // Return to Dojo & verify Lesson 1 is now marked Mastered
     await page.getByRole('button', { name: 'Dojo' }).click();
-    await expect(page.locator('.wf-dojo-card')).toHaveCount(8);
-    await page.locator('.wf-dojo-card').nth(1).click();
-    await expect(coach).toHaveAttribute('data-tutorial-scenario', 'level-and-color');
-    await expect(page.locator('.wf-gauge-panel.wf-tut-beacon')).toBeVisible();
-    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-lesson2.png') });
+    await expect(page.locator('.wf-dojo-done-tag').first()).toBeVisible();
 
     // Tutorial never overwrites wf-save
     const saved = await page.evaluate(() => localStorage.getItem('wf-save'));

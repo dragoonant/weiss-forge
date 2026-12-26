@@ -34,7 +34,7 @@ export const TutorialCoach: React.FC<TutorialCoachProps> = ({
           className="wf-tut-reopen-btn"
           onClick={() => setMinimized(false)}
         >
-          Lesson {scenario.number}/8 ({lesson.step}/{lesson.totalSteps}) — Show Guide
+          Lesson {scenario.number}/{TUTORIAL_SCENARIOS.length} ({lesson.step}/{lesson.totalSteps}) — Show Guide
         </button>
       </div>
     );

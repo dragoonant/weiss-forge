@@ -42,6 +42,7 @@ export interface TutorialLesson {
 export interface TutorialScenarioDef {
   id: string;
   number: number;
+  kind?: 'anatomy' | 'battle';
   title: string;
   subtitle: string;
   duration: string;
@@ -188,11 +189,48 @@ function buildRiggedScenario(opts: {
 
 export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
   /* ==========================================================================
-   * LESSON 1: CLOCK, STAGE & DIRECT ATTACK
+   * LESSON 1: READING A CARD & THE 3 CARD TYPES (INTERACTIVE ANATOMY SHOWCASE)
+   * ========================================================================== */
+  {
+    id: 'card-anatomy',
+    number: 1,
+    kind: 'anatomy',
+    title: 'Reading a Card: Types, Numbers & Icons',
+    subtitle: 'Visual breakdown of Characters, Events & Climaxes — Level, Cost, Color, Power, Soul, Triggers & Ability tags.',
+    duration: '~1 min',
+    concepts: ['3 Card Types', 'Level vs Cost', 'Power vs Soul', 'Trigger Icons & [AUTO]/[ACT]'],
+    featuredCardId: 'HOL/W104-E123',
+    playerDeckId: 'hololive-comet',
+    oppDeckId: 'frieren-journey',
+    takeaway: 'Level checks your Level Zone, Cost pays Stock, Power wins Frontal battles, Soul deals Clock damage, and Climaxes cancel damage!',
+    buildState: () =>
+      buildRiggedScenario({
+        seed: 1000,
+        playerDeckId: 'hololive-comet',
+        oppDeckId: 'frieren-journey',
+        turn: 1,
+        activeSeat: 0,
+        phase: 'CLOCK',
+        playerRig: { hand: ['HOL/W104-E123', 'HOL/W104-E112', 'HOL/W104-E111', 'HOL/W104-E145', 'HOL/W104-E121'] },
+        oppRig: { hand: ['SFN/S108-E083', 'SFN/S108-E104', 'SFN/S108-E110', 'SFN/S108-E071', 'SFN/S108-E072'] },
+      }),
+    evaluateCoach: () => ({
+      step: 1,
+      totalSteps: 5,
+      badge: 'LESSON 1 • CARD ANATOMY',
+      title: 'Reading a Weiß Schwarz Card',
+      body: 'Explore the 3 card types, Level, Cost, Power, Soul, Trigger Icons, and Ability tags.',
+      actionHint: 'Step through all 5 visual breakdowns.',
+      highlight: null,
+    }),
+  },
+
+  /* ==========================================================================
+   * LESSON 2: CLOCK, STAGE & DIRECT ATTACK
    * ========================================================================== */
   {
     id: 'basics-turn',
-    number: 1,
+    number: 2,
     title: 'Turn Flow: Clock, Stage & Direct Attack',
     subtitle: 'Learn the core turn loop — Clock 1 to Draw 2, deploy Level 0s, and earn Stock by attacking.',
     duration: '~1 min',
@@ -235,10 +273,10 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
         return {
           step: 5,
           totalSteps,
-          badge: 'LESSON 1 COMPLETE',
+          badge: 'LESSON 2 COMPLETE',
           title: 'First Attack & Stock Earned!',
           body: 'Awesome! Your attack flipped the top card of your deck for a Trigger Check, moved it into Stock (your resource currency for Level 1–3 cards), and dealt Direct Soul damage to Frieren!',
-          actionHint: 'Move on to Lesson 2 (Level Up & Color Rules), or keep playing!',
+          actionHint: 'Move on to Lesson 3 (Level Up & Color Rules), or keep playing!',
           highlight: null,
           isComplete: true,
           takeaway: 'Clock fuels your hand, Center Stage attacks, Back Stage supports, and every attack generates 1 Stock.',
@@ -318,7 +356,7 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
    * ========================================================================== */
   {
     id: 'level-and-color',
-    number: 2,
+    number: 3,
     title: 'Level Up, Color Rules & Stock',
     subtitle: 'Trigger a 7-card Level Up to unlock Blue, then spend Stock to play Level 1 Characters & Events.',
     duration: '~1 min',
@@ -369,10 +407,10 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
         return {
           step: 3,
           totalSteps,
-          badge: 'LESSON 2 COMPLETE',
+          badge: 'LESSON 3 COMPLETE',
           title: 'Level & Color Mastery Unlocked!',
           body: 'You hit 7 Clock, locked Blue permanently into your Level Zone, and played a Level 1 Blue card! Remember: cards in Clock clear when you Level Up, but cards in your Level Zone unlock that Color for the ENTIRE rest of the match.',
-          actionHint: 'Jump to Lesson 3 (Combat Lanes & Slot Swapping) or keep playing!',
+          actionHint: 'Jump to Lesson 4 (Combat Lanes & Slot Swapping) or keep playing!',
           highlight: null,
           isComplete: true,
           takeaway: 'Always pick a Level Zone color you need for your Level 1–3 finishers and Climaxes.',
@@ -421,7 +459,7 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
    * ========================================================================== */
   {
     id: 'combat-lanes',
-    number: 3,
+    number: 4,
     title: 'Combat Lanes: Swap, Front, Side & Direct',
     subtitle: 'Outmaneuver a massive 9,500 Power wall by swapping lanes, Front-Reversing weak foes, and Side Attacking safely.',
     duration: '~1 min',
@@ -467,10 +505,10 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
         return {
           step: 3,
           totalSteps,
-          badge: 'LESSON 3 COMPLETE',
+          badge: 'LESSON 4 COMPLETE',
           title: 'Tactical Lane Control Mastered!',
           body: 'Well played! By swapping away from Ainz’s 9,500 wall into the open lane (or using Side Attack to dodge combat) while Front-Reversing Demiurge, you maximized damage without losing your Stage!',
-          actionHint: 'Continue to Lesson 4 (Climax & CXCOMBO) or finish this turn!',
+          actionHint: 'Continue to Lesson 5 (Climax & CXCOMBO) or finish this turn!',
           highlight: null,
           isComplete: true,
           takeaway: 'Click two Stage slots in Main Phase to swap for free. Frontal compares Power; Side avoids Reverse (−Opp Lv Soul); Direct adds +1 Soul.',
@@ -527,7 +565,7 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
    * ========================================================================== */
   {
     id: 'climax-cxcombo',
-    number: 4,
+    number: 5,
     title: 'Climax Phase & CXCOMBO Surge',
     subtitle: 'Drop a widescreen Climax to buff your whole Stage and unleash a matching character’s CXCOMBO!',
     duration: '~1 min',
@@ -576,10 +614,10 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
         return {
           step: 2,
           totalSteps,
-          badge: 'LESSON 4 COMPLETE',
+          badge: 'LESSON 5 COMPLETE',
           title: 'CXCOMBO Unleashed!',
           body: 'Look at that burst! Playing "On a Twilight Hill" boosted your entire Stage by +1000 Power & +1 Soul AND triggered Nanashi Mumei’s CXCOMBO bonus on attack! At End Phase, Climaxes move to Waiting Room so you can cycle them back into your deck.',
-          actionHint: 'Advance to Lesson 5 (Climax Cancel & Deck Refresh) or finish this turn!',
+          actionHint: 'Advance to Lesson 6 (Climax Cancel & Deck Refresh) or finish this turn!',
           highlight: null,
           isComplete: true,
           takeaway: 'Every deck runs 8 Climaxes (max allowed). Match them to your CXCOMBO characters for huge advantage swings.',
@@ -613,7 +651,7 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
    * ========================================================================== */
   {
     id: 'cancel-refresh',
-    number: 5,
+    number: 6,
     title: 'Climax Cancel & Deck Refresh',
     subtitle: 'Watch a flipped Climax CANCEL 3 incoming damage, then survive an Interrupt Deck Refresh!',
     duration: '~1 min',
@@ -658,10 +696,10 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
         return {
           step: 2,
           totalSteps,
-          badge: 'LESSON 5 COMPLETE',
+          badge: 'LESSON 6 COMPLETE',
           title: 'Climax Cancel & Deck Refresh Survived!',
           body: 'Did you see that?! Flipping a Climax CANCELLED all 3 damage from Power’s swing, and when your Deck hit 0 cards, your Waiting Room immediately shuffled into a fresh deck (putting all your Climaxes back in!) at the cost of 1 uncancelable Refresh Penalty.',
-          actionHint: 'Continue to Lesson 6 (Backup Counter Traps) or play out your turn!',
+          actionHint: 'Continue to Lesson 7 (Backup Counter Traps) or play out your turn!',
           highlight: null,
           isComplete: true,
           takeaway: 'Good players track how many Climaxes remain in their deck — fewer non-Climaxes left = higher Cancel odds!',
@@ -695,7 +733,7 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
    * ========================================================================== */
   {
     id: 'backup-counter',
-    number: 6,
+    number: 7,
     title: 'Counter Step & Backup Traps',
     subtitle: 'Ambush an opponent’s Frontal Attack on THEIR turn by playing a Backup card from hand!',
     duration: '~1 min',
@@ -742,10 +780,10 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
         return {
           step: 2,
           totalSteps,
-          badge: 'LESSON 6 COMPLETE',
+          badge: 'LESSON 7 COMPLETE',
           title: 'Ambush Reversal — Backup Trap Sprung!',
           body: 'BOOM! Shishiro Botan’s Backup boosted Nanashi Mumei from 4,500 → 6,500 Power mid-battle, overpowering Sakura’s 5,500 and REVERSING your opponent’s attacker on their own turn! (Remember: Backup only opens during Frontal Attacks, never Side or Direct.)',
-          actionHint: 'Advance to Lesson 7 (Brainstorm & Character Encore) or keep playing!',
+          actionHint: 'Advance to Lesson 8 (Brainstorm & Character Encore) or keep playing!',
           highlight: null,
           isComplete: true,
           takeaway: 'Leave 1–2 Stock open when you hold a Backup card — your opponent has to respect the Counter Step on every Frontal Attack.',
@@ -779,7 +817,7 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
    * ========================================================================== */
   {
     id: 'brainstorm-encore',
-    number: 7,
+    number: 8,
     title: 'Brainstorm [ACT] & Character Encore',
     subtitle: 'Activate a Back-Stage Brainstorm to turn Stock into hand advantage, then save a Reversed ace with Encore!',
     duration: '~1 min',
@@ -827,10 +865,10 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
         return {
           step: 3,
           totalSteps,
-          badge: 'LESSON 7 COMPLETE',
+          badge: 'LESSON 8 COMPLETE',
           title: 'Brainstorm & Encore Mastered!',
           body: 'You turned 1 Stock into a double-hit Brainstorm to refill your hand, AND learned how Encore lets Reversed characters stay on Stage in REST (either by paying 3 Stock on any character, or discarding 1 Character for printed Character Encore)!',
-          actionHint: 'Ready for the Grand Finale — Lesson 8 (Level 3 Finisher)!',
+          actionHint: 'Ready for the Grand Finale — Lesson 9 (Level 3 Finisher)!',
           highlight: null,
           isComplete: true,
           takeaway: 'Keep a Brainstorm character in Back Stage all game, and use Character Encore to maintain board presence cheaply.',
@@ -910,7 +948,7 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
    * ========================================================================== */
   {
     id: 'triggers-finisher',
-    number: 8,
+    number: 9,
     title: 'Grand Finale: Heal, Triggers & Level 3 Burn',
     subtitle: 'Summon Level 3 Hoshimachi Suisei to Heal, fire a Gate Trigger, and burn Frieren to Level 4 for victory!',
     duration: '~1–2 min',
@@ -961,7 +999,7 @@ export const TUTORIAL_SCENARIOS: TutorialScenarioDef[] = [
         return {
           step: 3,
           totalSteps,
-          badge: 'ALL 8 LESSONS MASTERED!',
+          badge: 'ALL 9 LESSONS MASTERED!',
           title: 'CURTAIN CALL VICTORY — YOU KNOW WEIß SCHWARZ!',
           body: 'Incredible finish! You healed with Level 3 Suisei, dropped COMET, fired a Gate Trigger, and pushed Frieren past 7 Clock at Level 3 into Level 4 defeat! You now know every core rule of Weiß Schwarz — dive into Quick Duel or the Grand Stage Cup!',
           actionHint: 'Click Exit to pick any of the 12 official decks!',

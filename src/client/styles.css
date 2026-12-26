@@ -2708,3 +2708,335 @@ button {
     align-items: flex-start;
   }
 }
+
+/* ============================================================================
+ * LESSON 1: INTERACTIVE CARD ANATOMY & 3 CARD TYPES SHOWCASE
+ * ============================================================================ */
+
+.wf-anatomy-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  padding: 12px 22px 14px;
+  gap: 10px;
+  background:
+    radial-gradient(ellipse at 20% 15%, rgba(230, 198, 124, 0.16), transparent 52%),
+    radial-gradient(ellipse at 82% 85%, rgba(168, 85, 247, 0.2), transparent 54%),
+    linear-gradient(160deg, #130e22 0%, #0b0815 100%);
+}
+
+.wf-anatomy-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.wf-anatomy-head-center {
+  text-align: center;
+}
+
+.wf-anatomy-head-center h2 {
+  margin: 0;
+  font-family: var(--wf-font-display);
+  font-size: 25px;
+  line-height: 1.1;
+  color: var(--wf-weiss);
+}
+
+.wf-anatomy-step-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wf-anatomy-pill {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--wf-muted);
+  font-family: var(--wf-font-num);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wf-anatomy-pill.is-now {
+  background: var(--wf-gold);
+  border-color: #fde68a;
+  color: #16111e;
+  box-shadow: 0 0 14px rgba(230, 198, 124, 0.6);
+}
+
+.wf-anatomy-pill.is-done {
+  background: rgba(52, 211, 153, 0.22);
+  border-color: #34d399;
+  color: #6ee7b7;
+}
+
+.wf-anatomy-stage {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wf-anatomy-panel {
+  width: min(1040px, 100%);
+  padding: 16px 20px;
+  border-radius: 18px;
+  background: rgba(18, 14, 30, 0.88);
+  border: 1px solid rgba(230, 198, 124, 0.34);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wf-anatomy-intro {
+  text-align: center;
+}
+
+.wf-anatomy-intro h3,
+.wf-anatomy-explain-col h3 {
+  margin: 0 0 4px;
+  font-family: var(--wf-font-display);
+  font-size: 22px;
+  color: var(--wf-weiss);
+}
+
+.wf-anatomy-intro p,
+.wf-anatomy-lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #e6dfd0;
+}
+
+.wf-anatomy-types-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.wf-type-card {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(11, 9, 20, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.wf-type-card-art {
+  margin-bottom: 2px;
+}
+
+.wf-type-tag {
+  font-family: var(--wf-font-num);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.wf-type-char {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.wf-type-event {
+  background: rgba(192, 132, 252, 0.2);
+  color: #e9d5ff;
+  border: 1px solid rgba(192, 132, 252, 0.48);
+}
+
+.wf-type-cx {
+  background: rgba(230, 198, 124, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(230, 198, 124, 0.55);
+}
+
+.wf-type-card h4 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--wf-weiss);
+}
+
+.wf-type-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.42;
+  color: #d6cebf;
+}
+
+.wf-anatomy-split {
+  flex-direction: row;
+  align-items: center;
+  gap: 24px;
+}
+
+.wf-anatomy-showcase-col {
+  width: 260px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.wf-anatomy-card-frame {
+  position: relative;
+  padding: 28px 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wf-anatomy-caption {
+  font-size: 11px;
+  text-align: center;
+  color: var(--wf-muted);
+  line-height: 1.35;
+}
+
+.wf-callout-pin {
+  position: absolute;
+  font-family: var(--wf-font-num);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #fde68a, #e6c67c);
+  color: #151020;
+  border: 1px solid #fff7d6;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65), 0 0 14px rgba(253, 224, 71, 0.65);
+  white-space: nowrap;
+  z-index: 6;
+}
+
+.wf-pin-level { top: 4px; left: -12px; }
+.wf-pin-cost { top: 38px; left: -24px; background: linear-gradient(135deg, #d8b4fe, #a855f7); color: #fff; border-color: #f3e8ff; }
+.wf-pin-color { bottom: 6px; left: 50%; transform: translateX(-50%); background: linear-gradient(135deg, #38bdf8, #2563eb); color: #fff; border-color: #bae6fd; }
+.wf-pin-power { bottom: 6px; left: 2px; }
+.wf-pin-soul { bottom: 6px; right: 2px; background: linear-gradient(135deg, #f472b6, #a855f7); color: #fff; border-color: #fce7f3; }
+.wf-pin-trigger { top: 10px; right: 2px; }
+.wf-pin-backup { top: 52px; right: -4px; background: linear-gradient(135deg, #34d399, #059669); color: #fff; border-color: #a7f3d0; }
+
+.wf-anatomy-explain-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wf-explain-box {
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: rgba(12, 10, 22, 0.85);
+  border-left: 3px solid var(--wf-gold);
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.wf-box-purple { border-left-color: #c084fc; }
+.wf-box-blue { border-left-color: #38bdf8; }
+.wf-box-green { border-left-color: #34d399; }
+
+.wf-explain-box h4 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  color: var(--wf-weiss);
+}
+
+.wf-inline-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wf-explain-box p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.44;
+  color: #dfd8c9;
+}
+
+.wf-anatomy-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.42;
+  color: #dfd8c9;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wf-trigger-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.wf-trigger-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: rgba(12, 10, 22, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #dfd8c9;
+}
+
+.wf-trigger-row strong {
+  color: #fde68a;
+}
+
+.wf-ability-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.wf-anatomy-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
+}
+
+@media (max-width: 820px) {
+  .wf-anatomy-types-grid,
+  .wf-trigger-grid,
+  .wf-ability-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wf-anatomy-split {
+    flex-direction: column;
+    gap: 14px;
+  }
+  .wf-anatomy-showcase-col {
+    width: auto;
+  }
+}

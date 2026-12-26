@@ -21,9 +21,11 @@ function countTotalCards(p: PlayerState): number {
   return n;
 }
 
-describe('Tutorial Dojo 8 Curated Scenarios', () => {
-  it('all 8 scenarios maintain exact 50-card conservation, unique UIDs & valid legal actions', () => {
-    expect(TUTORIAL_SCENARIOS).toHaveLength(8);
+describe('Tutorial Dojo 9 Curated Lessons', () => {
+  it('all 9 lessons maintain exact 50-card conservation, unique UIDs & valid legal actions', () => {
+    expect(TUTORIAL_SCENARIOS).toHaveLength(9);
+    expect(TUTORIAL_SCENARIOS[0].id).toBe('card-anatomy');
+    expect(TUTORIAL_SCENARIOS[0].kind).toBe('anatomy');
     for (const sc of TUTORIAL_SCENARIOS) {
       const st = sc.buildState();
       expect(countTotalCards(st.players[0]), `${sc.id} P0 card count`).toBe(50);

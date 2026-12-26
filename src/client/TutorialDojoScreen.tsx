@@ -31,7 +31,7 @@ export const TutorialDojoScreen: React.FC<TutorialDojoScreenProps> = ({
           ← Back to Stage
         </button>
         <div className="wf-sub-title-block">
-          <span className="wf-sub-eyebrow">INTERACTIVE TRAINING • 8 FOCUSED SCENARIOS</span>
+          <span className="wf-sub-eyebrow">INTERACTIVE TRAINING • {TUTORIAL_SCENARIOS.length} FOCUSED LESSONS</span>
           <h2>Weiß Schwarz Tutorial Dojo</h2>
         </div>
         <div className="wf-dojo-header-right">
@@ -47,7 +47,7 @@ export const TutorialDojoScreen: React.FC<TutorialDojoScreenProps> = ({
       <div className="wf-dojo-intro">
         <p>
           Each bite-sized scenario drops you directly into a live board tailored to teach one signature{' '}
-          <strong>Weiß Schwarz</strong> mechanic — play in order from Lesson 1 to 8, or jump straight to any rule you want to practice.
+          <strong>Weiß Schwarz</strong> mechanic — play in order from Lesson 1 to {TUTORIAL_SCENARIOS.length}, or jump straight to any rule you want to practice.
         </p>
         <button
           type="button"
@@ -55,7 +55,7 @@ export const TutorialDojoScreen: React.FC<TutorialDojoScreenProps> = ({
           onClick={() => onStartScenario(nextRecommended.id)}
         >
           {completedCount === 0
-            ? 'Start Lesson 1: Turn Flow →'
+            ? 'Start Lesson 1: Reading a Card →'
             : completedCount < TUTORIAL_SCENARIOS.length
             ? `Continue Lesson ${nextRecommended.number}: ${nextRecommended.title.split(':')[0]} →`
             : 'Replay Lesson 1 →'}

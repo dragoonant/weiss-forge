@@ -39,10 +39,11 @@ import {
   type SavedMatchEnvelope,
 } from './storage';
 import { TitleScreen } from './TitleScreen';
+import { CardAnatomyLesson } from './CardAnatomyLesson';
 import { TutorialDojoScreen } from './TutorialDojoScreen';
 import { getTutorialScenario } from './tutorialScenarios';
 
-type Screen = 'title' | 'picker' | 'cup' | 'builder' | 'dojo' | 'battle';
+type Screen = 'title' | 'picker' | 'cup' | 'builder' | 'dojo' | 'anatomy' | 'battle';
 
 export const App: React.FC = () => {
   const [screen, setScreen] = useState<Screen>('title');
@@ -258,6 +259,12 @@ export const App: React.FC = () => {
 
   const startTutorialScenario = useCallback((scenarioId: string) => {
     const sc = getTutorialScenario(scenarioId);
+    if (sc.kind === 'anatomy') {
+      setHowToOpen(false);
+      setSpotlightPaused(false);
+      setScreen('anatomy');
+      return;
+    }
     const pDeck = getDeckDef(sc.playerDeckId) ?? DECKS[0];
     const oDeck = getDeckDef(sc.oppDeckId) ?? DECKS[6];
     const initial = sc.buildState();
@@ -509,6 +516,16 @@ export const App: React.FC = () => {
           onStartScenario={startTutorialScenario}
           onBack={() => setScreen('title')}
           onOpenRules={() => setHowToOpen(true)}
+          onZoomStart={setZoom}
+          onZoomEnd={clearZoom}
+        />
+      )}
+
+      {screen === 'anatomy' && (
+        <CardAnatomyLesson
+          onComplete={() => handleTutorialComplete('card-anatomy')}
+          onStartNextLesson={() => startTutorialScenario('basics-turn')}
+          onBackToDojo={() => setScreen('dojo')}
           onZoomStart={setZoom}
           onZoomEnd={clearZoom}
         />
