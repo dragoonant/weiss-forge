@@ -26,10 +26,12 @@ import { DeckPicker } from './DeckPicker';
 import { HowToPlayModal } from './HowToPlayModal';
 import {
   clearSave,
+  markTutorialDone,
   readCup,
   readCustomDecks,
   readPrefs,
   readSave,
+  readTutorialDone,
   writeCup,
   writeCustomDecks,
   writePrefs,
@@ -37,13 +39,10 @@ import {
   type SavedMatchEnvelope,
 } from './storage';
 import { TitleScreen } from './TitleScreen';
-import {
-  TUTORIAL_OPP_DECK,
-  TUTORIAL_PLAYER_DECK,
-  TUTORIAL_SEED,
-} from './TutorialCoach';
+import { TutorialDojoScreen } from './TutorialDojoScreen';
+import { getTutorialScenario } from './tutorialScenarios';
 
-type Screen = 'title' | 'picker' | 'cup' | 'builder' | 'battle';
+type Screen = 'title' | 'picker' | 'cup' | 'builder' | 'dojo' | 'battle';
 
 export const App: React.FC = () => {
   const [screen, setScreen] = useState<Screen>('title');
@@ -56,10 +55,12 @@ export const App: React.FC = () => {
 
   const [customDecks, setCustomDecks] = useState<DeckDef[]>(() => readCustomDecks());
   const [cup, setCup] = useState<CupBracketState | null>(() => readCup());
+  const [tutorialDone, setTutorialDone] = useState<string[]>(() => readTutorialDone());
 
   const [matchState, setMatchState] = useState<GameState | null>(null);
   const [matchMeta, setMatchMeta] = useState<{
     mode: 'quick' | 'cup' | 'tutorial';
+    tutorialScenarioId?: string;
     difficulty: Difficulty;
     playerDeckName: string;
     opponentDeckName: string;
@@ -255,17 +256,14 @@ export const App: React.FC = () => {
     [persistMatch]
   );
 
-  const startTutorial = useCallback(() => {
-    const pDeck = getDeckDef(TUTORIAL_PLAYER_DECK) ?? DECKS[0];
-    const oDeck = getDeckDef(TUTORIAL_OPP_DECK) ?? DECKS[6];
-    const initial = createMatch({
-      seed: TUTORIAL_SEED,
-      firstSeat: 0,
-      deckIds: [pDeck.id, oDeck.id],
-      playerNames: ['You', oDeck.name.split('—')[0].trim()],
-    });
+  const startTutorialScenario = useCallback((scenarioId: string) => {
+    const sc = getTutorialScenario(scenarioId);
+    const pDeck = getDeckDef(sc.playerDeckId) ?? DECKS[0];
+    const oDeck = getDeckDef(sc.oppDeckId) ?? DECKS[6];
+    const initial = sc.buildState();
     const meta = {
       mode: 'tutorial' as const,
+      tutorialScenarioId: sc.id,
       difficulty: 'easy' as Difficulty,
       playerDeckName: pDeck.name,
       opponentDeckName: oDeck.name,
@@ -273,9 +271,14 @@ export const App: React.FC = () => {
       actions: [] as GameAction[],
     };
     setHowToOpen(false);
+    setSpotlightPaused(false);
     setMatchState(initial);
     setMatchMeta(meta);
     setScreen('battle');
+  }, []);
+
+  const handleTutorialComplete = useCallback((scenarioId: string) => {
+    setTutorialDone(prev => (prev.includes(scenarioId) ? prev : markTutorialDone(scenarioId)));
   }, []);
 
   // Auto-launch ?auto&fast live sweep for Playwright E2E
@@ -440,7 +443,7 @@ export const App: React.FC = () => {
             }
           }}
           onDeckBuilder={() => setScreen('builder')}
-          onStartTutorial={startTutorial}
+          onStartTutorial={() => setScreen('dojo')}
           onHowToPlay={() => setHowToOpen(true)}
           onZoomStart={setZoom}
           onZoomEnd={clearZoom}
@@ -500,20 +503,42 @@ export const App: React.FC = () => {
         />
       )}
 
+      {screen === 'dojo' && (
+        <TutorialDojoScreen
+          completedIds={tutorialDone}
+          onStartScenario={startTutorialScenario}
+          onBack={() => setScreen('title')}
+          onOpenRules={() => setHowToOpen(true)}
+          onZoomStart={setZoom}
+          onZoomEnd={clearZoom}
+        />
+      )}
+
       {screen === 'battle' && matchState && gameView && (
         <BattleArena
           state={matchState}
           gameView={gameView}
           aiThinking={aiThinking}
           fastMode={urlParams.fast}
-          tutorialMode={matchMeta?.mode === 'tutorial'}
+          tutorialScenario={
+            matchMeta?.mode === 'tutorial' && matchMeta.tutorialScenarioId
+              ? getTutorialScenario(matchMeta.tutorialScenarioId)
+              : null
+          }
+          onTutorialComplete={handleTutorialComplete}
+          onTutorialReplay={() => {
+            if (matchMeta?.tutorialScenarioId) startTutorialScenario(matchMeta.tutorialScenarioId);
+          }}
+          onTutorialNext={startTutorialScenario}
+          onExitToDojo={() => setScreen('dojo')}
           onSpotlightChange={setSpotlightPaused}
           onAction={dispatchAction}
           onZoomStart={setZoom}
           onZoomEnd={clearZoom}
           onOpenHowTo={() => setHowToOpen(true)}
           onExitToTitle={() => {
-            setScreen(matchMeta?.mode === 'cup' && cup ? 'cup' : 'title');
+            if (matchMeta?.mode === 'tutorial') setScreen('dojo');
+            else setScreen(matchMeta?.mode === 'cup' && cup ? 'cup' : 'title');
           }}
           onToggleMute={handleToggleMute}
           muted={muted}
@@ -525,7 +550,10 @@ export const App: React.FC = () => {
       {howToOpen && (
         <HowToPlayModal
           onClose={() => setHowToOpen(false)}
-          onStartTutorial={startTutorial}
+          onStartTutorial={() => {
+            setHowToOpen(false);
+            setScreen('dojo');
+          }}
         />
       )}
 

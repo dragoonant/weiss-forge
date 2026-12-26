@@ -2467,3 +2467,244 @@ button {
   color: var(--wf-weiss);
   text-decoration-color: var(--wf-weiss);
 }
+
+/* ============================================================================
+ * 8-SCENARIO TUTORIAL DOJO SCREEN & LESSON COMPLETION RIBBON
+ * ============================================================================ */
+
+.wf-dojo-screen {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  padding: 12px 20px 16px;
+  gap: 10px;
+  background:
+    radial-gradient(ellipse at 18% 12%, rgba(230, 198, 124, 0.14), transparent 52%),
+    radial-gradient(ellipse at 82% 88%, rgba(168, 85, 247, 0.18), transparent 54%),
+    linear-gradient(160deg, #130e22 0%, #0b0815 100%);
+}
+
+.wf-dojo-screen .wf-sub-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.wf-dojo-screen .wf-sub-title-block {
+  text-align: center;
+}
+
+.wf-dojo-screen .wf-sub-title-block h2 {
+  margin: 0;
+  font-family: var(--wf-font-display);
+  font-size: 26px;
+  line-height: 1.1;
+  color: var(--wf-weiss);
+}
+
+.wf-dojo-screen .wf-sub-eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--wf-gold);
+}
+
+.wf-dojo-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wf-dojo-progress-pill {
+  font-family: var(--wf-font-num);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(230, 198, 124, 0.16);
+  border: 1px solid rgba(230, 198, 124, 0.45);
+  color: var(--wf-gold);
+}
+
+.wf-dojo-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: rgba(22, 17, 36, 0.8);
+  border: 1px solid rgba(230, 198, 124, 0.3);
+  flex-shrink: 0;
+}
+
+.wf-dojo-intro p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #e6dfd0;
+}
+
+.wf-dojo-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.wf-dojo-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: rgba(18, 14, 30, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.wf-dojo-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(230, 198, 124, 0.72);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+}
+
+.wf-dojo-card.is-next {
+  border-color: rgba(253, 224, 71, 0.8);
+  box-shadow: 0 0 22px rgba(230, 198, 124, 0.24);
+}
+
+.wf-dojo-card.is-done {
+  border-color: rgba(52, 211, 153, 0.55);
+}
+
+.wf-dojo-thumb {
+  flex-shrink: 0;
+}
+
+.wf-dojo-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wf-dojo-card-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.wf-dojo-num {
+  font-family: var(--wf-font-num);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--wf-gold);
+}
+
+.wf-dojo-dur {
+  font-size: 10px;
+  color: var(--wf-muted);
+}
+
+.wf-dojo-done-tag {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.wf-dojo-next-tag {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(230, 198, 124, 0.22);
+  color: #fde68a;
+  border: 1px solid rgba(230, 198, 124, 0.55);
+}
+
+.wf-dojo-card-title {
+  margin: 0;
+  font-family: var(--wf-font-display);
+  font-size: 17px;
+  line-height: 1.15;
+  color: var(--wf-weiss);
+}
+
+.wf-dojo-card-sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: #d6cebf;
+}
+
+.wf-dojo-concepts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.wf-dojo-chip {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(168, 85, 247, 0.18);
+  border: 1px solid rgba(192, 132, 252, 0.34);
+  color: #e9d5ff;
+}
+
+.wf-tut-coach.is-complete {
+  border-color: #34d399;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.6), 0 0 28px rgba(52, 211, 153, 0.34);
+}
+
+.wf-tut-takeaway {
+  font-size: 11px;
+  line-height: 1.38;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #d1fae5;
+}
+
+.wf-tut-complete-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wf-tut-next-btn {
+  padding: 5px 11px;
+  font-size: 11px;
+}
+
+@media (max-width: 820px) {
+  .wf-dojo-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wf-dojo-intro {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

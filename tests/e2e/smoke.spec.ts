@@ -169,37 +169,45 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
     await ctx.close();
   });
 
-  test('Interactive Tutorial Mode launches cleanly, highlights zones & advances steps', async ({ page }) => {
+  test('Tutorial Dojo displays all 8 curated scenarios & launches guided lessons cleanly', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', err => errors.push(err.message));
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/');
-    await page.getByText('Interactive Tutorial').click();
+    await page.getByText('Tutorial Dojo').click();
 
-    // Step 1: Opening Hand & Mulligan guide visible above modal
+    // Dojo shows all 8 curated scenarios with 0 overflow
+    await expect(page.locator('.wf-dojo-card')).toHaveCount(8);
+    const ov = await page.evaluate(() => ({
+      w: document.documentElement.scrollWidth > window.innerWidth + 2,
+      h: document.documentElement.scrollHeight > window.innerHeight + 2,
+    }));
+    expect(ov.w).toBe(false);
+    expect(ov.h).toBe(false);
+    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-dojo.png') });
+
+    // Launch Lesson 1 -> starts directly in Clock Phase with Clock beacon
+    await page.locator('.wf-dojo-card').first().click();
     const coach = page.locator('.wf-tut-coach');
     await expect(coach).toBeVisible();
+    await expect(coach).toHaveAttribute('data-tutorial-scenario', 'basics-turn');
     await expect(coach).toHaveAttribute('data-tutorial-step', '1');
-    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-step1.png') });
-
-    // Confirm Mulligan -> advances automatically to Step 2 (Clock Phase) with Clock beacon
-    const confirmBtn = page.locator('.wf-pending-panel .wf-btn-gold');
-    await expect(confirmBtn).toBeVisible({ timeout: 5000 });
-    await confirmBtn.click();
-    await expect(coach).toHaveAttribute('data-tutorial-step', '2');
     await expect(page.locator('.wf-gauge-panel.wf-tut-beacon')).toBeVisible();
-    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-step2.png') });
-
-    // Skip Clock -> advances automatically to Step 3 (Center Stage) with Center slot beacons
-    await page.locator('.wf-phase-orb').click();
-    await expect(coach).toHaveAttribute('data-tutorial-step', '3');
-    await expect(page.locator('.wf-slot-center.wf-tut-beacon').first()).toBeVisible();
+    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-lesson1.png') });
 
     // Hide & reopen coach works cleanly
     await page.getByRole('button', { name: 'Hide' }).click();
     await expect(page.locator('.wf-tut-reopen-btn')).toBeVisible();
     await page.locator('.wf-tut-reopen-btn').click();
     await expect(coach).toBeVisible();
+
+    // Return to Dojo & launch Lesson 2 (Level Up & Color Rules)
+    await page.getByRole('button', { name: 'Dojo' }).click();
+    await expect(page.locator('.wf-dojo-card')).toHaveCount(8);
+    await page.locator('.wf-dojo-card').nth(1).click();
+    await expect(coach).toHaveAttribute('data-tutorial-scenario', 'level-and-color');
+    await expect(page.locator('.wf-gauge-panel.wf-tut-beacon')).toBeVisible();
+    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-lesson2.png') });
 
     // Tutorial never overwrites wf-save
     const saved = await page.evaluate(() => localStorage.getItem('wf-save'));

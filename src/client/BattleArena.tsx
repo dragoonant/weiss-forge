@@ -23,7 +23,8 @@ import { BattleFxLayer } from './BattleFxLayer';
 import { CardBack } from './CardBack';
 import { CardFace, type ZoomRequest } from './CardFace';
 import { PendingModal, PileViewerModal } from './PendingModal';
-import { computeTutorialLesson, TutorialCoach } from './TutorialCoach';
+import { TutorialCoach } from './TutorialCoach';
+import type { TutorialScenarioDef } from './tutorialScenarios';
 import { ColorOrb, SideBadge } from './WsIcon';
 
 export interface BattleArenaProps {
@@ -31,7 +32,11 @@ export interface BattleArenaProps {
   gameView: GameView;
   aiThinking: boolean;
   fastMode?: boolean;
-  tutorialMode?: boolean;
+  tutorialScenario?: TutorialScenarioDef | null;
+  onTutorialComplete?: (scenarioId: string) => void;
+  onTutorialReplay?: () => void;
+  onTutorialNext?: (nextId: string) => void;
+  onExitToDojo?: () => void;
   onSpotlightChange?: (active: boolean) => void;
   onAction: (action: GameAction) => void;
   onZoomStart: (req: ZoomRequest) => void;
@@ -77,7 +82,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   gameView,
   aiThinking,
   fastMode = false,
-  tutorialMode = false,
+  tutorialScenario = null,
+  onTutorialComplete,
+  onTutorialReplay,
+  onTutorialNext,
+  onExitToDojo,
   onSpotlightChange,
   onAction,
   onZoomStart,
@@ -103,10 +112,16 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const myTurn = gameView.activeSeat === 0 && !gameView.pending && gameView.winner === null;
   const playmatUrl = getPlaymatUrl();
   const tutorialLesson = useMemo(
-    () => (tutorialMode ? computeTutorialLesson(gameView, state) : null),
-    [tutorialMode, gameView, state]
+    () => (tutorialScenario ? tutorialScenario.evaluateCoach(gameView, state) : null),
+    [tutorialScenario, gameView, state]
   );
   const tutHighlight = tutorialLesson?.highlight ?? null;
+
+  useEffect(() => {
+    if (tutorialScenario && tutorialLesson?.isComplete) {
+      onTutorialComplete?.(tutorialScenario.id);
+    }
+  }, [tutorialScenario, tutorialLesson?.isComplete, onTutorialComplete]);
 
   // Keyboard shortcut: L toggles Log Drawer, Escape cancels drag & closes overlays; Safari-proof blur/unmount drag cleanup
   useEffect(() => {
@@ -561,7 +576,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                     'wf-stage-slot',
                     'wf-slot-center',
                     isDropTarget ? 'is-drop-ready' : '',
-                    tutHighlight === 'center' && !st ? 'wf-tut-beacon' : '',
+                    (tutHighlight === 'center' && !st) || (tutHighlight === 'swap' && (slotIdx === 0 || slotIdx === 2)) ? 'wf-tut-beacon' : '',
                     isSwapSel ? 'is-swap-selected' : '',
                     swapFrom !== null && swapFrom !== slotIdx ? 'is-swap-target' : '',
                   ]
@@ -628,7 +643,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                             <button
                               key={idx}
                               type="button"
-                              className="wf-act-pill wf-act-ability"
+                              className={`wf-act-pill wf-act-ability ${tutHighlight === 'act' && a.kind === 'brainstorm' ? 'wf-tut-beacon' : ''}`}
                               onClick={() => onAction({ type: 'USE_ACT', seat: 0, slot: slotIdx, actIndex: idx })}
                             >
                               {a.kind === 'brainstorm' ? 'Brainstorm' : 'ACT'}
@@ -703,7 +718,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                             <button
                               key={idx}
                               type="button"
-                              className="wf-act-pill wf-act-ability"
+                              className={`wf-act-pill wf-act-ability ${tutHighlight === 'act' && a.kind === 'brainstorm' ? 'wf-tut-beacon' : ''}`}
                               onClick={() => onAction({ type: 'USE_ACT', seat: 0, slot: slotIdx, actIndex: idx })}
                             >
                               {a.kind === 'brainstorm' ? 'Brainstorm' : 'ACT'}
@@ -994,8 +1009,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       </aside>
 
       {/* Guided Interactive Tutorial Coach */}
-      {tutorialLesson && (
-        <TutorialCoach lesson={tutorialLesson} onExitTutorial={onExitToTitle} />
+      {tutorialScenario && tutorialLesson && (
+        <TutorialCoach
+          scenario={tutorialScenario}
+          lesson={tutorialLesson}
+          onReplay={() => onTutorialReplay?.()}
+          onNextScenario={id => onTutorialNext?.(id)}
+          onExitToDojo={() => (onExitToDojo ? onExitToDojo() : onExitToTitle())}
+        />
       )}
 
       {/* Pending Interactive Picker Modal (Rule 33) */}

@@ -6,6 +6,7 @@ const KEY_SAVE = 'wf-save';
 const KEY_CUP = 'wf-cup';
 const KEY_DECKS = 'wf-decks';
 const KEY_PREFS = 'wf-prefs';
+const KEY_TUTORIAL = 'wf-tutorial-done';
 
 export interface SavedMatchEnvelope {
   version: 1;
@@ -142,4 +143,27 @@ export function writePrefs(prefs: AudioPrefs): void {
   } catch {
     // ignore
   }
+}
+
+export function readTutorialDone(): string[] {
+  try {
+    const raw = localStorage.getItem(KEY_TUTORIAL);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function markTutorialDone(scenarioId: string): string[] {
+  const prev = readTutorialDone();
+  if (prev.includes(scenarioId)) return prev;
+  const next = [...prev, scenarioId];
+  try {
+    localStorage.setItem(KEY_TUTORIAL, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
 }
