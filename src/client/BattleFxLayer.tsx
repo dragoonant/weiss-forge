@@ -98,6 +98,13 @@ function measureAnchor(anchorId?: string): MeasuredBox | undefined {
   };
 }
 
+function computeReadDurationMs(baseMs: number, title: string, subtitle: string): number {
+  const words = `${title} ${subtitle}`.trim().split(/\s+/).filter(Boolean).length;
+  // ~0.5s eye saccade + ~165ms/word reading + ~1.1s arrow/target scan, clamped to [baseMs, 5600ms]
+  const adaptive = 2600 + words * 165;
+  return Math.min(5600, Math.max(baseMs, adaptive));
+}
+
 function buildCueFromLog(entry: LogEntry): FxCue | null {
   const oppSeat: Seat = entry.seat === 0 ? 1 : 0;
   const cardDef = entry.cardId ? getCardDef(entry.cardId) : null;
@@ -125,8 +132,8 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: entry.slot !== undefined ? `stage-${entry.seat}-${entry.slot}` : undefined,
         targetLabel: isOver ? 'REPLACED' : `LV ${cardDef.level} • ${cardDef.power}`,
         arrowTone: entry.seat === 0 ? 'gold' : 'amethyst',
-        durationMs: entry.seat === 1 ? 2100 : 1450,
-        pauseAi: entry.seat === 1,
+        durationMs: entry.seat === 1 ? 4200 : 3400,
+        pauseAi: true,
       };
     }
 
@@ -146,7 +153,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
             : `stage-${entry.seat}-1`,
         targetLabel: 'EVENT EFFECT',
         arrowTone: 'cyan',
-        durationMs: 2400,
+        durationMs: 4800,
         pauseAi: true,
       };
     }
@@ -165,7 +172,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: `climax-${entry.seat}`,
         targetLabel: 'CLIMAX ACTIVE!',
         arrowTone: 'gold',
-        durationMs: 2500,
+        durationMs: 4800,
         pauseAi: true,
       };
     }
@@ -188,7 +195,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
             : `stage-${entry.seat}-1`,
         targetLabel: 'CXCOMBO!',
         arrowTone: 'gold',
-        durationMs: 2600,
+        durationMs: 5000,
         pauseAi: true,
       };
     }
@@ -214,7 +221,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: tgt,
         targetLabel: entry.targetZone ? entry.targetZone.toUpperCase() : 'EFFECT',
         arrowTone: 'cyan',
-        durationMs: 2200,
+        durationMs: 4400,
         pauseAi: true,
       };
     }
@@ -245,7 +252,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: tgt,
         targetLabel: entry.kind === 'BRAINSTORM' ? `FLIP 4 • ${entry.amount ?? 0} HIT` : 'ACT TARGET',
         arrowTone: 'cyan',
-        durationMs: 2200,
+        durationMs: 4400,
         pauseAi: true,
       };
     }
@@ -269,7 +276,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
             : undefined,
         targetLabel: `COUNTER +${entry.amount ?? ''}`,
         arrowTone: 'emerald',
-        durationMs: 2500,
+        durationMs: 4800,
         pauseAi: true,
       };
     }
@@ -296,8 +303,8 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: tgt,
         targetLabel: `${amt >= 0 ? '+' : ''}${amt} PWR`,
         arrowTone: amt < 0 ? 'crimson' : 'emerald',
-        durationMs: 1850,
-        pauseAi: entry.seat === 1,
+        durationMs: 3800,
+        pauseAi: true,
       };
     }
 
@@ -314,7 +321,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: zoneAnchor(entry.targetSeat ?? entry.seat, entry.targetZone ?? 'clock'),
         targetLabel: 'HEAL -1',
         arrowTone: 'emerald',
-        durationMs: 2000,
+        durationMs: 4000,
         pauseAi: true,
       };
     }
@@ -334,8 +341,8 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: `hand-${entry.seat}`,
         targetLabel: isSalvage ? 'SALVAGE → HAND' : 'SEARCH → HAND',
         arrowTone: 'cyan',
-        durationMs: 1800,
-        pauseAi: entry.seat === 1,
+        durationMs: 3800,
+        pauseAi: true,
       };
     }
 
@@ -360,8 +367,8 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: tgt,
         targetLabel: isDirect ? 'DIRECT (+1 SOUL)' : `${entry.attackType ?? 'ATTACK'} TARGET`,
         arrowTone: 'crimson',
-        durationMs: 1750,
-        pauseAi: entry.seat === 1,
+        durationMs: 3600,
+        pauseAi: true,
       };
     }
 
@@ -384,7 +391,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: tgt,
         targetLabel: entry.triggerIcons.join(' + '),
         arrowTone: 'gold',
-        durationMs: 1900,
+        durationMs: 4200,
         pauseAi: true,
       };
     }
@@ -402,7 +409,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: `wr-${entry.seat}`,
         targetLabel: 'CANCELLED!',
         arrowTone: 'cyan',
-        durationMs: 2500,
+        durationMs: 4800,
         pauseAi: true,
       };
     }
@@ -423,8 +430,8 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: `clock-${tSeat}`,
         targetLabel: isBurn ? `BURN ${entry.amount ?? 1} DMG` : `+${entry.amount ?? 1} CLOCK`,
         arrowTone: 'crimson',
-        durationMs: isBurn ? 2200 : 1550,
-        pauseAi: isBurn || entry.seat === 1,
+        durationMs: isBurn ? 4600 : 3500,
+        pauseAi: true,
         shake: true,
       };
     }
@@ -455,8 +462,8 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
           ? 'BOMBED!'
           : 'REVERSED!',
         arrowTone: 'crimson',
-        durationMs: 1700,
-        pauseAi: entry.seat === 1,
+        durationMs: 3600,
+        pauseAi: true,
       };
     }
 
@@ -472,7 +479,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: `clock-${entry.seat}`,
         targetLabel: `LEVEL ${entry.amount ?? ''}!`,
         arrowTone: 'gold',
-        durationMs: 2500,
+        durationMs: 4800,
         pauseAi: true,
         shake: true,
       };
@@ -491,7 +498,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: entry.slot !== undefined ? `stage-${entry.seat}-${entry.slot}` : undefined,
         targetLabel: 'ENCORED (REST)',
         arrowTone: 'amethyst',
-        durationMs: 1900,
+        durationMs: 4200,
         pauseAi: true,
       };
     }
@@ -508,7 +515,7 @@ function buildCueFromLog(entry: LogEntry): FxCue | null {
         targetAnchor: entry.text.includes('Penalty') ? `clock-${entry.seat}` : `deck-${entry.seat}`,
         targetLabel: entry.text.includes('Penalty') ? 'REFRESH +1' : 'RESHUFFLED',
         arrowTone: 'amethyst',
-        durationMs: 2000,
+        durationMs: 4200,
         pauseAi: true,
       };
     }
@@ -652,7 +659,12 @@ export const BattleFxLayer: React.FC<BattleFxLayerProps> = ({
     const built: FxCue[] = [];
     for (const entry of fresh) {
       const cue = buildCueFromLog(entry);
-      if (cue) built.push(cue);
+      if (cue) {
+        built.push({
+          ...cue,
+          durationMs: computeReadDurationMs(cue.durationMs, cue.title, cue.subtitle),
+        });
+      }
     }
 
     if (fastMode || built.length === 0) return;

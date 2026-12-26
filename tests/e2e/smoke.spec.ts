@@ -307,7 +307,9 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
     await page.waitForTimeout(240);
     await page.screenshot({ path: path.join(OUT_DIR, 'fx-attack-step1.png') });
 
-    // Click anywhere to advance from ATTACK to CXCOMBO COMPLETED!
+    // Click anywhere to advance from ATTACK -> POWER BOOST -> CXCOMBO COMPLETED!
+    await page.mouse.click(40, 260);
+    await expect(page.locator('.wf-fx-banner')).toContainText(/POWER BOOST/i, { timeout: 2000 });
     await page.mouse.click(40, 260);
     await expect(page.locator('.wf-fx-banner')).toContainText(/CXCOMBO/i, { timeout: 2000 });
     await page.waitForTimeout(240);
