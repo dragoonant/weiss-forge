@@ -3040,3 +3040,181 @@ button {
     width: auto;
   }
 }
+
+/* Step 6: Interactive Miniature Game Board Tour */
+.wf-board-tour-wrap {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.wf-mini-board {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 114px;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 14px;
+  background: radial-gradient(ellipse at 50% 50%, rgba(40, 28, 66, 0.72), rgba(10, 8, 18, 0.94));
+  border: 1px solid rgba(230, 198, 124, 0.35);
+}
+
+.wf-mb-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wf-mb-zone {
+  padding: 6px 5px;
+  border-radius: 9px;
+  border: 1px dashed rgba(255, 255, 255, 0.28);
+  background: rgba(20, 16, 36, 0.85);
+  color: var(--wf-weiss);
+  font-family: var(--wf-font-ui);
+  font-size: 10px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.wf-mb-opp {
+  opacity: 0.76;
+  font-size: 9px;
+}
+
+.wf-mb-gold {
+  border-color: rgba(230, 198, 124, 0.55);
+}
+
+.wf-mb-purple {
+  border-color: rgba(192, 132, 252, 0.58);
+}
+
+.wf-mb-opp-stage,
+.wf-mb-opp-piles,
+.wf-mb-hand-strip {
+  padding: 5px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--wf-muted);
+  font-size: 9.5px;
+  text-align: center;
+}
+
+.wf-mb-hand-strip {
+  color: #fde68a;
+  background: rgba(230, 198, 124, 0.1);
+  border-color: rgba(230, 198, 124, 0.3);
+}
+
+.wf-mb-phase {
+  font-family: var(--wf-font-num);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--wf-gold);
+}
+
+.wf-mb-stage-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+}
+
+.wf-mb-slots {
+  display: flex;
+  gap: 5px;
+}
+
+.wf-mb-slots span {
+  width: 28px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(10, 8, 18, 0.75);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--wf-font-num);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.wf-mb-orb {
+  border-radius: 999px;
+  border-style: solid;
+  border-color: rgba(230, 198, 124, 0.65);
+  padding: 9px 6px;
+}
+
+.wf-mb-zone:hover,
+.wf-mb-zone.is-selected {
+  opacity: 1;
+  border-style: solid;
+  border-color: #fde047;
+  background: rgba(230, 198, 124, 0.24);
+  box-shadow: 0 0 18px rgba(253, 224, 71, 0.56);
+}
+
+.wf-mb-pile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.wf-board-tour-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wf-board-where {
+  display: inline-block;
+  font-family: var(--wf-font-num);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--wf-gold);
+  margin-bottom: 3px;
+}
+
+.wf-board-active-box {
+  min-height: 112px;
+}
+
+.wf-board-quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.wf-board-qpill {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #dfd8c9;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wf-board-qpill.is-selected {
+  background: var(--wf-gold);
+  border-color: #fde68a;
+  color: #151020;
+}
+
+@media (max-width: 820px) {
+  .wf-board-tour-wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wf-mini-board {
+    grid-template-columns: 74px minmax(0, 1fr) 86px;
+  }
+}

@@ -199,13 +199,19 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
     await expect(page.locator('.wf-pin-level')).toBeVisible();
     await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-anatomy-2.png') });
 
-    // Step 3 -> 4 -> 5 -> seamless handoff to Lesson 2 (Turn Flow)
+    // Step 3 -> 4 -> 5 -> 6 (Interactive Game Board Tour!) -> seamless handoff to Lesson 2
     await page.locator('.wf-anatomy-footer .wf-btn-gold').click();
     await expect(anatomy).toHaveAttribute('data-anatomy-step', '3');
     await page.locator('.wf-anatomy-footer .wf-btn-gold').click();
     await expect(anatomy).toHaveAttribute('data-anatomy-step', '4');
     await page.locator('.wf-anatomy-footer .wf-btn-gold').click();
     await expect(anatomy).toHaveAttribute('data-anatomy-step', '5');
+    await page.locator('.wf-anatomy-footer .wf-btn-gold').click();
+    await expect(anatomy).toHaveAttribute('data-anatomy-step', '6');
+    await expect(page.locator('.wf-mini-board')).toBeVisible();
+    await page.locator('.wf-board-qpill', { hasText: 'Stock' }).click();
+    await expect(page.locator('.wf-board-active-box')).toContainText('Stock');
+    await page.screenshot({ path: path.join(OUT_DIR, 'tutorial-anatomy-6.png') });
     await page.locator('.wf-anatomy-footer .wf-btn-gold').click();
 
     // Lesson 2 launches directly in Clock Phase with Clock beacon

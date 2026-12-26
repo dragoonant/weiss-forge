@@ -12,7 +12,66 @@ export interface CardAnatomyLessonProps {
   onZoomEnd: () => void;
 }
 
-const TOTAL_STEPS = 5;
+const TOTAL_STEPS = 6;
+
+type BoardZoneKey =
+  | 'center'
+  | 'back'
+  | 'climax'
+  | 'clock-level'
+  | 'deck'
+  | 'wr'
+  | 'stock'
+  | 'memory'
+  | 'phase';
+
+const BOARD_ZONES: Record<BoardZoneKey, { label: string; where: string; desc: string }> = {
+  center: {
+    label: 'Center Stage (3 Front Slots)',
+    where: 'Center Row (Front)',
+    desc: 'Your frontline attackers and defenders. Each slot faces the opponent’s opposing Center slot across the divider (empty opposite slot = Direct Attack +1 Soul!).',
+  },
+  back: {
+    label: 'Back Stage (2 Rear Slots)',
+    where: 'Center Row (Rear)',
+    desc: 'Safe support bench — opponents CANNOT attack your Back Stage! Put Assist buffers and Brainstorm characters here so they stay safe all game.',
+  },
+  climax: {
+    label: 'Climax Area',
+    where: 'Left Column (Middle)',
+    desc: 'Play 1 widescreen Climax here during Climax Phase for team-wide +Power/+Soul and CXCOMBO activation. Moves to Waiting Room at End Phase.',
+  },
+  'clock-level': {
+    label: 'Level & Clock Gauges (Health & Colors)',
+    where: 'Bottom-Left (Yours) / Top-Left (Opponent)',
+    desc: 'Your life tracker! Damage goes into Clock (0–6). At 7 Clock you Level Up: pick 1 of the 7 cards for your Level Zone (unlocks higher Levels & Colors). Level 4 loses!',
+  },
+  deck: {
+    label: 'Deck (Draw & Damage Pile)',
+    where: 'Right Column (Bottom-Left Tile)',
+    desc: 'Your 50-card pile. Every draw, Trigger Check, and incoming damage flips from here. Hitting 0 cards triggers an instant Deck Refresh + 1 uncancelable Refresh Penalty.',
+  },
+  wr: {
+    label: 'Waiting Room (Discard Pile)',
+    where: 'Right Column (Bottom-Right Tile)',
+    desc: 'Your discard pile — click it anytime to inspect! Shuffles back into a fresh Deck on Refresh, and powers Gate/Comeback salvages and Brainstorms.',
+  },
+  stock: {
+    label: 'Stock (Your Mana / Currency)',
+    where: 'Right Column (Purple Tile)',
+    desc: 'Paid to summon Cost 1+ Characters, Events, Brainstorms, Backups, and 3-Stock Encore. Built automatically every time you attack (your Trigger Check card goes here!).',
+  },
+  memory: {
+    label: 'Memory (Exile / Compression)',
+    where: 'Right Column (Far Bottom-Right)',
+    desc: 'Cards sent to Memory stay out of the Deck/Waiting Room cycle for the rest of the game — shrinking non-Climaxes so your Deck cancels damage more often!',
+  },
+  phase: {
+    label: 'Phase Stepper & Metallic Phase Orb',
+    where: 'Center Divider & Far Right Button',
+    desc: 'Tracks your turn: CLOCK → MAIN → CLIMAX → ATTACK → END. Click the Phase Orb on the right to advance (it glows emerald green when no actions remain in the current phase).',
+  },
+};
 
 const TRIGGER_SHOWCASE: { icon: TriggerIcon; name: string; desc: string }[] = [
   { icon: 'SOUL', name: 'Soul (+1)', desc: 'Adds +1 damage to this attack immediately.' },
@@ -34,6 +93,7 @@ export const CardAnatomyLesson: React.FC<CardAnatomyLessonProps> = ({
   onZoomEnd,
 }) => {
   const [step, setStep] = useState(1);
+  const [activeZone, setActiveZone] = useState<BoardZoneKey>('center');
 
   useEffect(() => {
     if (step === TOTAL_STEPS) {
@@ -55,10 +115,10 @@ export const CardAnatomyLesson: React.FC<CardAnatomyLessonProps> = ({
           <span className="wf-sub-eyebrow">
             LESSON 1 OF 9 • STEP {step} OF {TOTAL_STEPS}
           </span>
-          <h2>Reading a Weiß Schwarz Card</h2>
+          <h2>Reading a Card &amp; The Game Board</h2>
         </div>
         <div className="wf-anatomy-step-pills">
-          {[1, 2, 3, 4, 5].map(n => (
+          {[1, 2, 3, 4, 5, 6].map(n => (
             <button
               key={n}
               type="button"
@@ -300,9 +360,171 @@ export const CardAnatomyLesson: React.FC<CardAnatomyLessonProps> = ({
                   </p>
                 </div>
               </div>
-              <div className="wf-tut-takeaway">
-                <strong>Lesson 1 Mastered!</strong> You can now read every number and symbol on any Weiß Schwarz card.
-                Jump into <strong>Lesson 2</strong> to play your first turn live!
+            </div>
+          </div>
+        )}
+
+        {/* STEP 6: INTERACTIVE TOUR OF THE GAME BOARD */}
+        {step === 6 && (
+          <div className="wf-anatomy-panel wf-anatomy-board-panel">
+            <div className="wf-anatomy-intro">
+              <h3>Tour of the Game Board — Click or Hover Any Zone!</h3>
+              <p>
+                Here is the exact layout of the Dual-Stage Arena you’ll play on. Select any highlighted zone below to see
+                what it holds and how it connects to your turn.
+              </p>
+            </div>
+
+            <div className="wf-board-tour-wrap">
+              {/* Interactive Miniature Tabletop Diagram */}
+              <div className="wf-mini-board" role="group" aria-label="Interactive Weiß Schwarz board zones">
+                <div className="wf-mb-col wf-mb-left">
+                  <button
+                    type="button"
+                    className={`wf-mb-zone wf-mb-opp ${activeZone === 'clock-level' ? 'is-selected' : ''}`}
+                    onMouseEnter={() => setActiveZone('clock-level')}
+                    onClick={() => setActiveZone('clock-level')}
+                  >
+                    <span>Opp LV / CLK</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`wf-mb-zone wf-mb-opp ${activeZone === 'climax' ? 'is-selected' : ''}`}
+                    onMouseEnter={() => setActiveZone('climax')}
+                    onClick={() => setActiveZone('climax')}
+                  >
+                    <span>Opp Climax</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`wf-mb-zone wf-mb-gold ${activeZone === 'climax' ? 'is-selected' : ''}`}
+                    onMouseEnter={() => setActiveZone('climax')}
+                    onClick={() => setActiveZone('climax')}
+                  >
+                    <strong>Your Climax</strong>
+                  </button>
+                  <button
+                    type="button"
+                    className={`wf-mb-zone wf-mb-gold ${activeZone === 'clock-level' ? 'is-selected' : ''}`}
+                    onMouseEnter={() => setActiveZone('clock-level')}
+                    onClick={() => setActiveZone('clock-level')}
+                  >
+                    <strong>Level &amp; Clock</strong>
+                  </button>
+                </div>
+
+                <div className="wf-mb-col wf-mb-mid">
+                  <div className="wf-mb-opp-stage">
+                    <span>Opponent Back (2) &amp; Center Stage (3) — Mirrored Across</span>
+                  </div>
+                  <button
+                    type="button"
+                    className={`wf-mb-zone wf-mb-phase ${activeZone === 'phase' ? 'is-selected' : ''}`}
+                    onMouseEnter={() => setActiveZone('phase')}
+                    onClick={() => setActiveZone('phase')}
+                  >
+                    <strong>CLOCK • MAIN • CLIMAX • ATTACK • END</strong>
+                  </button>
+                  <button
+                    type="button"
+                    className={`wf-mb-zone wf-mb-stage-row ${activeZone === 'center' ? 'is-selected' : ''}`}
+                    onMouseEnter={() => setActiveZone('center')}
+                    onClick={() => setActiveZone('center')}
+                  >
+                    <strong>Center Stage (3 Front Attackers)</strong>
+                    <div className="wf-mb-slots">
+                      <span>C1</span>
+                      <span>C2</span>
+                      <span>C3</span>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    className={`wf-mb-zone wf-mb-stage-row wf-mb-back-row ${activeZone === 'back' ? 'is-selected' : ''}`}
+                    onMouseEnter={() => setActiveZone('back')}
+                    onClick={() => setActiveZone('back')}
+                  >
+                    <strong>Back Stage (2 Safe Supports)</strong>
+                    <div className="wf-mb-slots">
+                      <span>B1</span>
+                      <span>B2</span>
+                    </div>
+                  </button>
+                  <div className="wf-mb-hand-strip">Your Hand (Drag cards up onto zones to play!)</div>
+                </div>
+
+                <div className="wf-mb-col wf-mb-right">
+                  <div className="wf-mb-opp-piles">Opp Deck / WR / Stock</div>
+                  <button
+                    type="button"
+                    className={`wf-mb-zone wf-mb-orb ${activeZone === 'phase' ? 'is-selected' : ''}`}
+                    onMouseEnter={() => setActiveZone('phase')}
+                    onClick={() => setActiveZone('phase')}
+                  >
+                    <strong>Phase Orb</strong>
+                  </button>
+                  <div className="wf-mb-pile-grid">
+                    <button
+                      type="button"
+                      className={`wf-mb-zone ${activeZone === 'deck' ? 'is-selected' : ''}`}
+                      onMouseEnter={() => setActiveZone('deck')}
+                      onClick={() => setActiveZone('deck')}
+                    >
+                      <strong>Deck</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className={`wf-mb-zone ${activeZone === 'wr' ? 'is-selected' : ''}`}
+                      onMouseEnter={() => setActiveZone('wr')}
+                      onClick={() => setActiveZone('wr')}
+                    >
+                      <strong>Waiting Rm</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className={`wf-mb-zone wf-mb-purple ${activeZone === 'stock' ? 'is-selected' : ''}`}
+                      onMouseEnter={() => setActiveZone('stock')}
+                      onClick={() => setActiveZone('stock')}
+                    >
+                      <strong>Stock</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className={`wf-mb-zone ${activeZone === 'memory' ? 'is-selected' : ''}`}
+                      onMouseEnter={() => setActiveZone('memory')}
+                      onClick={() => setActiveZone('memory')}
+                    >
+                      <strong>Memory</strong>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Active Zone Explanation + Quick Legend */}
+              <div className="wf-board-tour-info">
+                <div className="wf-explain-box wf-box-gold wf-board-active-box">
+                  <span className="wf-board-where">{BOARD_ZONES[activeZone].where}</span>
+                  <h4>{BOARD_ZONES[activeZone].label}</h4>
+                  <p>{BOARD_ZONES[activeZone].desc}</p>
+                </div>
+
+                <div className="wf-board-quick-pills">
+                  {(Object.keys(BOARD_ZONES) as BoardZoneKey[]).map(key => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`wf-board-qpill ${activeZone === key ? 'is-selected' : ''}`}
+                      onClick={() => setActiveZone(key)}
+                    >
+                      {BOARD_ZONES[key].label.split(' (')[0]}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="wf-tut-takeaway">
+                  <strong>Lesson 1 Mastered!</strong> You know every card stat AND every board zone — jump into{' '}
+                  <strong>Lesson 2</strong> to play your first turn live!
+                </div>
               </div>
             </div>
           </div>
@@ -320,7 +542,7 @@ export const CardAnatomyLesson: React.FC<CardAnatomyLessonProps> = ({
         </button>
 
         <div className="wf-tut-dots" aria-hidden="true">
-          {[1, 2, 3, 4, 5].map(n => (
+          {[1, 2, 3, 4, 5, 6].map(n => (
             <span
               key={n}
               className={`wf-tut-dot ${n < step ? 'is-done' : n === step ? 'is-now' : ''}`}
@@ -334,7 +556,17 @@ export const CardAnatomyLesson: React.FC<CardAnatomyLessonProps> = ({
             className="wf-btn wf-btn-gold"
             onClick={() => setStep(s => Math.min(TOTAL_STEPS, s + 1))}
           >
-            Next: {step === 1 ? 'Level, Cost & Color' : step === 2 ? 'Power & Soul' : step === 3 ? 'Trigger Icons' : 'Abilities & Tags'} →
+            Next:{' '}
+            {step === 1
+              ? 'Level, Cost & Color'
+              : step === 2
+              ? 'Power & Soul'
+              : step === 3
+              ? 'Trigger Icons'
+              : step === 4
+              ? 'Abilities & Tags'
+              : 'Tour the Game Board'}{' '}
+            →
           </button>
         ) : (
           <button type="button" className="wf-btn wf-btn-gold" onClick={onStartNextLesson}>
