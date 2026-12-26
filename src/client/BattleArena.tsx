@@ -367,9 +367,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     const clk = p.clock.length;
     const clockDropHighlight = seatIdx === 0 && drag?.active && gameView.phase === 'CLOCK';
     const clockTutBeacon = seatIdx === 0 && tutHighlight === 'clock';
+    const nearLevelUp = clk >= 5;
     return (
       <div
-        className={`wf-gauge-panel wf-gauge-${p.side.toLowerCase()} ${clockDropHighlight ? 'is-drop-ready' : ''} ${clockTutBeacon ? 'wf-tut-beacon' : ''}`}
+        className={`wf-gauge-panel wf-gauge-${p.side.toLowerCase()} ${nearLevelUp ? 'is-danger-clock' : ''} ${clockDropHighlight ? 'is-drop-ready' : ''} ${clockTutBeacon ? 'wf-tut-beacon' : ''}`}
         data-drop-zone={seatIdx === 0 ? 'clock' : undefined}
         onClick={() =>
           setPileViewer({
@@ -411,17 +412,46 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     );
   };
 
+  const activeClimaxColor =
+    me.climax
+      ? getCardDef(me.climax.cardId).color.toLowerCase()
+      : opp.climax
+      ? getCardDef(opp.climax.cardId).color.toLowerCase()
+      : null;
+
   return (
     <div
-      className="wf-arena"
+      className={`wf-arena ${activeClimaxColor ? `wf-climax-aura-${activeClimaxColor}` : ''}`}
       data-drop-zone="arena"
-      style={
-        playmatUrl
-          ? { ['--wf-playmat-url' as string]: `url("${playmatUrl}")` }
-          : undefined
-      }
     >
-      <div className="wf-arena-backdrop" />
+      <div className="wf-arena-backdrop" aria-hidden="true">
+        {playmatUrl && (
+          <img src={playmatUrl} alt="" className="wf-arena-playmat-img" draggable={false} />
+        )}
+        <div className="wf-arena-stage-lights" />
+        <svg className="wf-arena-arch-svg" viewBox="0 0 1280 720" preserveAspectRatio="none">
+          {/* Dual-Stage Theater Proscenium Horizon & Spotlight Framing */}
+          <defs>
+            <linearGradient id="wf-horizon-g" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="rgba(230,198,124,0)" />
+              <stop offset="22%" stopColor="rgba(230,198,124,0.58)" />
+              <stop offset="50%" stopColor="rgba(255,246,214,0.92)" />
+              <stop offset="78%" stopColor="rgba(192,132,252,0.58)" />
+              <stop offset="100%" stopColor="rgba(192,132,252,0)" />
+            </linearGradient>
+          </defs>
+          <line x1="80" y1="348" x2="1200" y2="348" stroke="url(#wf-horizon-g)" strokeWidth="2" />
+          <line x1="160" y1="354" x2="1120" y2="354" stroke="url(#wf-horizon-g)" strokeWidth="0.9" opacity="0.55" />
+          <polygon points="640,328 656,348 640,368 624,348" fill="rgba(20,14,34,0.82)" stroke="#e6c67c" strokeWidth="1.5" />
+          <polygon points="640,334 648,348 640,362 632,348" fill="#fde68a" opacity="0.85" />
+          {/* Subtle upper/lower theater framing rails */}
+          <path d="M 195 56 L 235 56 M 195 56 L 195 92" stroke="rgba(192,132,252,0.45)" strokeWidth="1.5" fill="none" />
+          <path d="M 1085 56 L 1045 56 M 1085 56 L 1085 92" stroke="rgba(192,132,252,0.45)" strokeWidth="1.5" fill="none" />
+          <path d="M 195 568 L 235 568 M 195 568 L 195 532" stroke="rgba(230,198,124,0.55)" strokeWidth="1.5" fill="none" />
+          <path d="M 1085 568 L 1045 568 M 1085 568 L 1085 532" stroke="rgba(230,198,124,0.55)" strokeWidth="1.5" fill="none" />
+        </svg>
+        <div className="wf-arena-vignette" />
+      </div>
 
       {/* Top HUD Bar */}
       <header className="wf-arena-topbar">
@@ -464,24 +494,24 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         <aside className="wf-col-left">
           {renderLevelClockTrack(opp, 1)}
 
-          <div className="wf-climax-box wf-opp-climax">
+          <div className={`wf-climax-box wf-opp-climax ${opp.climax ? 'has-climax' : ''}`}>
             <span className="wf-zone-tag">Opp Climax</span>
             {opp.climax ? (
               <CardFace cardId={opp.climax.cardId} size="xs" onZoomStart={onZoomStart} onZoomEnd={onZoomEnd} />
             ) : (
-              <div className="wf-slot-empty-mini">Climax</div>
+              <div className="wf-slot-empty-mini">CX Stage</div>
             )}
           </div>
 
           <div
-            className={`wf-climax-box wf-my-climax ${drag?.active && gameView.phase === 'CLIMAX' && activeDragDef?.type === 'Climax' ? 'is-drop-ready' : ''} ${tutHighlight === 'climax' ? 'wf-tut-beacon' : ''}`}
+            className={`wf-climax-box wf-my-climax ${me.climax ? 'has-climax' : ''} ${drag?.active && gameView.phase === 'CLIMAX' && activeDragDef?.type === 'Climax' ? 'is-drop-ready' : ''} ${tutHighlight === 'climax' ? 'wf-tut-beacon' : ''}`}
             data-drop-zone="climax"
           >
             <span className="wf-zone-tag">Your Climax</span>
             {me.climax ? (
               <CardFace cardId={me.climax.cardId} size="xs" onZoomStart={onZoomStart} onZoomEnd={onZoomEnd} />
             ) : (
-              <div className="wf-slot-empty-mini">{gameView.phase === 'CLIMAX' ? 'Drop CX' : 'Climax'}</div>
+              <div className="wf-slot-empty-mini">{gameView.phase === 'CLIMAX' ? 'Drop CX' : 'CX Stage'}</div>
             )}
           </div>
 
@@ -495,7 +525,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             {oppBackOrder.map(slotIdx => {
               const st = opp.stage[slotIdx];
               return (
-                <div key={`opp-b-${slotIdx}`} className="wf-stage-slot wf-slot-back">
+                <div key={`opp-b-${slotIdx}`} className={`wf-stage-slot wf-slot-back wf-slot-opp ${st ? 'is-occupied' : ''}`}>
                   {st ? (
                     <CardFace
                       cardId={st.card.cardId}
@@ -507,7 +537,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       onZoomEnd={onZoomEnd}
                     />
                   ) : (
-                    <span className="wf-slot-ghost">Opp Back</span>
+                    <span className="wf-slot-ghost">
+                      <em className="wf-slot-roman">{slotIdx === 4 ? 'B1' : 'B2'}</em>
+                      Opp Back
+                    </span>
                   )}
                 </div>
               );
@@ -520,7 +553,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               const st = opp.stage[slotIdx];
               const isTarget = gameView.combat && gameView.combat.attackerSeat === 0 && opposingCenterSlot(gameView.combat.attackerSlot) === slotIdx;
               return (
-                <div key={`opp-c-${slotIdx}`} className={`wf-stage-slot wf-slot-center ${isTarget ? 'is-combat-target' : ''}`}>
+                <div key={`opp-c-${slotIdx}`} className={`wf-stage-slot wf-slot-center wf-slot-opp ${st ? 'is-occupied' : ''} ${isTarget ? 'is-combat-target' : ''}`}>
                   {st ? (
                     <CardFace
                       cardId={st.card.cardId}
@@ -532,7 +565,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       onZoomEnd={onZoomEnd}
                     />
                   ) : (
-                    <span className="wf-slot-ghost">Opp Center</span>
+                    <span className="wf-slot-ghost">
+                      <em className="wf-slot-roman">{slotIdx === 2 ? 'I' : slotIdx === 1 ? 'II' : 'III'}</em>
+                      Opp Center
+                    </span>
                   )}
                 </div>
               );
@@ -575,6 +611,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   className={[
                     'wf-stage-slot',
                     'wf-slot-center',
+                    'wf-slot-my',
+                    st ? 'is-occupied' : '',
                     isDropTarget ? 'is-drop-ready' : '',
                     (tutHighlight === 'center' && !st) || (tutHighlight === 'swap' && (slotIdx === 0 || slotIdx === 2)) ? 'wf-tut-beacon' : '',
                     isSwapSel ? 'is-swap-selected' : '',
@@ -653,7 +691,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       )}
                     </>
                   ) : (
-                    <span className="wf-slot-ghost">{isDropTarget ? 'Drop Here' : `Center ${slotIdx + 1}`}</span>
+                    <span className="wf-slot-ghost">
+                      <em className="wf-slot-roman">{slotIdx === 0 ? 'I' : slotIdx === 1 ? 'II' : 'III'}</em>
+                      {isDropTarget ? 'Drop Here' : `Center ${slotIdx + 1}`}
+                    </span>
                   )}
                 </div>
               );
@@ -681,6 +722,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                   className={[
                     'wf-stage-slot',
                     'wf-slot-back',
+                    'wf-slot-my',
+                    st ? 'is-occupied' : '',
                     isDropTarget ? 'is-drop-ready' : '',
                     tutHighlight === 'back' && !st ? 'wf-tut-beacon' : '',
                     isSwapSel ? 'is-swap-selected' : '',
@@ -728,7 +771,10 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                       )}
                     </>
                   ) : (
-                    <span className="wf-slot-ghost">{isDropTarget ? 'Drop Support' : `Back ${slotIdx - 2}`}</span>
+                    <span className="wf-slot-ghost">
+                      <em className="wf-slot-roman">{slotIdx === 3 ? 'B1' : 'B2'}</em>
+                      {isDropTarget ? 'Drop Support' : `Back ${slotIdx - 2}`}
+                    </span>
                   )}
                 </div>
               );
