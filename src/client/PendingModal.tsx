@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { CardInstance, PendingDecision } from '../engine/types';
+import type { TargetPreview } from './BattleFxLayer';
 import { CardFace, type ZoomRequest } from './CardFace';
 
 export interface PendingModalProps {
@@ -7,6 +8,7 @@ export interface PendingModalProps {
   onSubmit: (choiceIds: string[]) => void;
   onZoomStart: (req: ZoomRequest) => void;
   onZoomEnd: () => void;
+  onTargetPreview?: (preview: TargetPreview | null) => void;
 }
 
 export const PendingModal: React.FC<PendingModalProps> = ({
@@ -14,6 +16,7 @@ export const PendingModal: React.FC<PendingModalProps> = ({
   onSubmit,
   onZoomStart,
   onZoomEnd,
+  onTargetPreview,
 }) => {
   const [selected, setSelected] = useState<string[]>([]);
   const [peeking, setPeeking] = useState(false);
@@ -21,7 +24,34 @@ export const PendingModal: React.FC<PendingModalProps> = ({
   useEffect(() => {
     setSelected([]);
     setPeeking(false);
-  }, [pending.id]);
+    // Highlight defending/encore target automatically when Counter or Encore prompt opens
+    if (pending.kind === 'COUNTER_WINDOW') {
+      const data = pending.continuation.data as { defSeat?: number; defSlot?: number };
+      if (data.defSeat !== undefined && data.defSlot !== undefined) {
+        onTargetPreview?.({
+          sourceAnchor: `hand-${data.defSeat}`,
+          targetAnchor: `stage-${data.defSeat}-${data.defSlot}`,
+          label: 'DEFENDING CHARACTER',
+          tone: 'emerald',
+        });
+        return () => onTargetPreview?.(null);
+      }
+    }
+    if (pending.kind === 'ENCORE_WINDOW') {
+      const data = pending.continuation.data as { seat?: number; slot?: number };
+      if (data.seat !== undefined && data.slot !== undefined) {
+        onTargetPreview?.({
+          sourceAnchor: `stock-${data.seat}`,
+          targetAnchor: `stage-${data.seat}-${data.slot}`,
+          label: 'ENCORE TARGET',
+          tone: 'amethyst',
+        });
+        return () => onTargetPreview?.(null);
+      }
+    }
+    onTargetPreview?.(null);
+    return () => onTargetPreview?.(null);
+  }, [pending.id, pending.kind, pending.continuation.data, onTargetPreview]);
 
   const toggle = (id: string) => {
     setSelected(prev => {
@@ -79,12 +109,25 @@ export const PendingModal: React.FC<PendingModalProps> = ({
           <div className="wf-card-picker-grid">
             {pending.candidates.map(cand => {
               const isSel = selected.includes(cand.id);
+              const handleCandPreview = () => {
+                if (cand.seat !== undefined && cand.slot !== undefined) {
+                  onTargetPreview?.({
+                    targetAnchor: `stage-${cand.seat}-${cand.slot}`,
+                    label: `TARGET: ${cand.label.split(',')[0]}`,
+                    tone: cand.seat === 1 ? 'crimson' : 'emerald',
+                  });
+                }
+              };
               if (cand.cardId) {
                 return (
                   <div
                     key={cand.id}
                     className={`wf-picker-item ${isSel ? 'is-selected' : ''}`}
-                    onClick={() => toggle(cand.id)}
+                    onMouseEnter={handleCandPreview}
+                    onClick={() => {
+                      toggle(cand.id);
+                      handleCandPreview();
+                    }}
                   >
                     <CardFace
                       cardId={cand.cardId}

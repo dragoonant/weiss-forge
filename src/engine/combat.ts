@@ -207,7 +207,7 @@ export function dealDamage(
   state: GameState,
   targetSeat: Seat,
   amount: number,
-  _sourceSeat: Seat,
+  sourceSeat: Seat,
   isBurn: boolean,
   sourceCardId?: string
 ): { cancelled: boolean; dealt: number } {
@@ -231,6 +231,9 @@ export function dealDamage(
     }
   }
 
+  const srcSlot =
+    state.combat && state.combat.attackerSeat === sourceSeat ? state.combat.attackerSlot : undefined;
+
   if (cancelled) {
     const dumped = target.resolution.splice(0, target.resolution.length);
     target.waitingRoom.push(...dumped);
@@ -238,6 +241,10 @@ export function dealDamage(
       cardId: dumped[dumped.length - 1]?.cardId,
       amount,
       cancelled: true,
+      targetSeat,
+      targetZone: 'wr',
+      effectTitle: 'CLIMAX CANCEL!',
+      effectDetail: `${target.name} revealed a Climax and negated all ${amount} damage to Waiting Room!`,
     });
     applyPendingRefreshPoints(state, targetSeat);
     return { cancelled: true, dealt: 0 };
@@ -245,15 +252,21 @@ export function dealDamage(
 
   const taken = target.resolution.splice(0, target.resolution.length);
   target.clock.push(...taken);
+  const srcName = sourceCardId ? getCardDef(sourceCardId).name : state.players[sourceSeat].name;
   pushLog(
     state,
-    targetSeat,
+    sourceSeat,
     isBurn ? 'BURN_DAMAGE' : 'DAMAGE_TAKE',
     `${target.name} takes ${taken.length} ${isBurn ? 'burn ' : ''}damage (${target.clock.length}/7 Clock).`,
     {
       cardId: sourceCardId ?? taken[taken.length - 1]?.cardId,
+      slot: srcSlot,
+      targetSeat,
+      targetZone: 'clock',
       amount: taken.length,
       cancelled: false,
+      effectTitle: isBurn ? `BURN ${taken.length} DAMAGE!` : `${taken.length} SOUL DAMAGE!`,
+      effectDetail: `${srcName} deals ${taken.length} ${isBurn ? 'effect burn ' : ''}damage to ${target.name}'s Clock (${target.clock.length}/7).`,
     }
   );
   applyPendingRefreshPoints(state, targetSeat);
@@ -392,9 +405,15 @@ export function executeEffectSteps(
         if (p.clock.length > 0) {
           const healed = p.clock.pop()!;
           p.waitingRoom.push(healed);
+          const srcName = getCardDef(sourceCardId).name;
           pushLog(state, seat, 'HEAL', `${p.name} heals 1 Clock (${getCardDef(healed.cardId).name} to WR).`, {
             cardId: sourceCardId,
+            slot: sourceSlot ?? undefined,
+            targetSeat: seat,
+            targetZone: 'clock',
             amount: 1,
+            effectTitle: 'HEAL -1 CLOCK!',
+            effectDetail: `${srcName} removes 1 damage from ${p.name}'s Clock to Waiting Room.`,
           });
         }
         break;
@@ -403,9 +422,15 @@ export function executeEffectSteps(
         if (p.clock.length > 0) {
           const healed = p.clock.pop()!;
           p.stock.push(healed);
+          const srcName = getCardDef(sourceCardId).name;
           pushLog(state, seat, 'HEAL', `${p.name} moves top Clock to Stock (+1 Stock, Heal 1).`, {
             cardId: sourceCardId,
+            slot: sourceSlot ?? undefined,
+            targetSeat: seat,
+            targetZone: 'stock',
             amount: 1,
+            effectTitle: 'CLOCK HEAL → +1 STOCK!',
+            effectDetail: `${srcName} moves 1 Clock card into Stock (Heals 1 & builds Stock!).`,
           });
         }
         break;
@@ -643,6 +668,18 @@ export function executeEffectSteps(
           if (rIdx >= 0) tp.resolution.splice(rIdx, 1);
           tp.waitingRoom.push(c);
         }
+        if (milled.length > 0) {
+          const srcName = getCardDef(sourceCardId).name;
+          pushLog(state, seat, 'AUTO_TRIGGER', `${srcName} mills ${milled.length} card${milled.length === 1 ? '' : 's'} from ${tp.name}'s Deck.`, {
+            cardId: sourceCardId,
+            slot: sourceSlot ?? undefined,
+            targetSeat: tSeat,
+            targetZone: 'deck',
+            amount: milled.length,
+            effectTitle: `MILL ${milled.length} CARDS`,
+            effectDetail: `${srcName} sends top ${milled.length} of ${tp.name}'s Deck to Waiting Room.`,
+          });
+        }
         applyPendingRefreshPoints(state, tSeat);
         break;
       }
@@ -655,10 +692,16 @@ export function executeEffectSteps(
           if (step.untilOppTurnEnd) st.tempPowerOppTurn += amt;
           else st.tempPower += amt;
           if (step.soul) st.tempSoul += step.soul;
-          pushLog(state, seat, 'BUFF', `${getCardDef(st.card.cardId).name} gets ${amt >= 0 ? '+' : ''}${amt} power.`, {
+          const cName = getCardDef(st.card.cardId).name;
+          pushLog(state, seat, 'BUFF', `${cName} gets ${amt >= 0 ? '+' : ''}${amt} power${step.soul ? ` & +${step.soul} soul` : ''}.`, {
             cardId: st.card.cardId,
             slot: sourceSlot,
+            targetSeat: seat,
+            targetSlot: sourceSlot,
+            targetZone: 'stage',
             amount: amt,
+            effectTitle: `POWER BOOST ${amt >= 0 ? '+' : ''}${amt}${step.soul ? ` / +${step.soul}S` : ''}`,
+            effectDetail: `${cName} powers up by ${amt >= 0 ? '+' : ''}${amt}${step.soul ? ` & +${step.soul} Soul` : ''}!`,
           });
         }
         break;
@@ -676,10 +719,18 @@ export function executeEffectSteps(
           if (step.untilOppTurnEnd) target.st.tempPowerOppTurn += amt;
           else target.st.tempPower += amt;
           if (step.soul) target.st.tempSoul += step.soul;
-          pushLog(state, seat, 'BUFF', `${getCardDef(target.st.card.cardId).name} gets ${amt >= 0 ? '+' : ''}${amt} power${step.soul ? ` & +${step.soul} soul` : ''}.`, {
-            cardId: target.st.card.cardId,
-            slot: target.slot,
+          const tName = getCardDef(target.st.card.cardId).name;
+          const sName = getCardDef(sourceCardId).name;
+          pushLog(state, seat, 'BUFF', `${tName} gets ${amt >= 0 ? '+' : ''}${amt} power${step.soul ? ` & +${step.soul} soul` : ''}.`, {
+            cardId: sourceCardId,
+            targetCardId: target.st.card.cardId,
+            slot: sourceSlot ?? undefined,
+            targetSeat,
+            targetSlot: target.slot,
+            targetZone: 'stage',
             amount: amt,
+            effectTitle: `${amt >= 0 ? 'BUFF' : 'DEBUFF'} ${amt >= 0 ? '+' : ''}${amt}${step.soul ? ` / +${step.soul}S` : ''}`,
+            effectDetail: `${sName} targets ${tName} for ${amt >= 0 ? '+' : ''}${amt} Power${step.soul ? ` & +${step.soul} Soul` : ''}!`,
           });
           checkZeroPowerRuleAction(state);
           break;
@@ -716,42 +767,87 @@ export function executeEffectSteps(
           st.tempPower += step.power;
           if (step.soul) st.tempSoul += step.soul;
         }
+        const sName = getCardDef(sourceCardId).name;
         pushLog(state, seat, 'BUFF', `All of ${p.name}'s characters get +${step.power} power${step.soul ? ` & +${step.soul} soul` : ''}.`, {
           cardId: sourceCardId,
+          slot: sourceSlot ?? undefined,
+          targetSeat: seat,
+          targetSlot: 1,
+          targetZone: 'stage',
           amount: step.power,
+          effectTitle: `STAGE BUFF +${step.power}${step.soul ? ` / +${step.soul}S` : ''}`,
+          effectDetail: `${sName} boosts all of ${p.name}'s Stage characters by +${step.power} Power!`,
         });
         break;
       }
       case 'blindStock': {
+        let added = 0;
         for (let i = 0; i < step.count; i++) {
           const c = takeTopDeckCard(state, seat);
           if (!c) break;
           p.stock.push(c);
+          added++;
+        }
+        if (added > 0) {
+          const sName = getCardDef(sourceCardId).name;
+          pushLog(state, seat, 'AUTO_TRIGGER', `${sName} sends top ${added} card${added === 1 ? '' : 's'} of Deck straight to Stock!`, {
+            cardId: sourceCardId,
+            slot: sourceSlot ?? undefined,
+            targetSeat: seat,
+            targetZone: 'stock',
+            amount: added,
+            effectTitle: `+${added} BLIND STOCK!`,
+            effectDetail: `${sName} adds ${added} card${added === 1 ? '' : 's'} from Deck directly into Stock.`,
+          });
         }
         applyPendingRefreshPoints(state, seat);
         break;
       }
       case 'scryTop': {
-        // Lightweight non-blocking scry log (keeps top order clean)
+        // Lightweight non-blocking scry with clear visual announcement
         const tSeat = step.target === 'self' ? seat : oppSeat;
         const tp = state.players[tSeat];
+        let reordered = false;
         if (tp.deck.length >= 2 && step.count >= 2) {
-          // Put Climax deeper if scrying self, or higher if scrying opp
           const top0 = getCardDef(tp.deck[0].cardId);
           const top1 = getCardDef(tp.deck[1].cardId);
           if (tSeat === seat && top0.type === 'Climax' && top1.type !== 'Climax') {
             [tp.deck[0], tp.deck[1]] = [tp.deck[1], tp.deck[0]];
+            reordered = true;
           }
         }
+        const sName = getCardDef(sourceCardId).name;
+        const shortName = sName.split(',')[0];
+        pushLog(
+          state,
+          seat,
+          'AUTO_TRIGGER',
+          `${sName} peeks at the top ${step.count} card${step.count === 1 ? '' : 's'} of ${tp.name}'s Deck${reordered ? ' (Climax tucked safely deeper!)' : ''}!`,
+          {
+            cardId: sourceCardId,
+            slot: sourceSlot ?? undefined,
+            targetSeat: tSeat,
+            targetZone: 'deck',
+            amount: step.count,
+            effectTitle: `${shortName} — DECK PEEK (TOP ${step.count})!`,
+            effectDetail: `${sName} enabled a peek at top ${step.count} of ${tp.name}'s Deck${reordered ? ' and reordered them!' : '.'}`,
+          }
+        );
         break;
       }
       case 'restandSelf': {
         if (sourceSlot !== null && p.stage[sourceSlot]) {
           p.stage[sourceSlot]!.pose = 'STAND';
           p.stage[sourceSlot]!.attackedThisTurn = false;
-          pushLog(state, seat, 'CX_COMBO', `${getCardDef(p.stage[sourceSlot]!.card.cardId).name} RESTANDS for another attack!`, {
+          const rName = getCardDef(p.stage[sourceSlot]!.card.cardId).name;
+          pushLog(state, seat, 'CX_COMBO', `${rName} RESTANDS for another attack!`, {
             cardId: p.stage[sourceSlot]!.card.cardId,
             slot: sourceSlot,
+            targetSeat: seat,
+            targetSlot: sourceSlot,
+            targetZone: 'stage',
+            effectTitle: 'RESTAND — ATTACK AGAIN!',
+            effectDetail: `${rName} stands back up for an extra attack!`,
           });
         }
         break;
@@ -764,17 +860,32 @@ export function executeEffectSteps(
           if (oppSt) {
             const kicked = oppSt.card;
             opp.stage[oppSlotIdx] = null;
+            const kName = getCardDef(kicked.cardId).name;
+            const sName = getCardDef(sourceCardId).name;
             if (step.kind === 'clockKickOpponent') {
               opp.clock.push(kicked);
-              pushLog(state, seat, 'BURN_DAMAGE', `${getCardDef(kicked.cardId).name} is kicked into ${opp.name}'s Clock!`, {
-                cardId: kicked.cardId,
+              pushLog(state, seat, 'BURN_DAMAGE', `${kName} is kicked into ${opp.name}'s Clock!`, {
+                cardId: sourceCardId,
+                targetCardId: kicked.cardId,
+                slot: sourceSlot,
+                targetSeat: oppSeat,
+                targetZone: 'clock',
+                amount: 1,
+                effectTitle: 'CLOCK KICK!',
+                effectDetail: `${sName} kicks ${kName} straight into ${opp.name}'s Clock!`,
               });
               enqueueLevelUpIfNeeded(state, oppSeat);
             } else {
               refreshHiddenUids(state, [kicked]);
               opp.deck.push(kicked);
-              pushLog(state, seat, 'BATTLE_RESULT', `${getCardDef(kicked.cardId).name} is sent to the bottom of ${opp.name}'s deck!`, {
-                cardId: kicked.cardId,
+              pushLog(state, seat, 'BATTLE_RESULT', `${kName} is sent to the bottom of ${opp.name}'s deck!`, {
+                cardId: sourceCardId,
+                targetCardId: kicked.cardId,
+                slot: sourceSlot,
+                targetSeat: oppSeat,
+                targetZone: 'deck',
+                effectTitle: 'BOTTOM-DECK KICK!',
+                effectDetail: `${sName} sends ${kName} to the bottom of ${opp.name}'s Deck!`,
               });
             }
           }
@@ -828,15 +939,42 @@ export function executeEffectSteps(
                   const bot = opp.stock.shift()!;
                   opp.waitingRoom.push(bot);
                 }
-                pushLog(state, seat, 'BATTLE_RESULT', `Bomb! ${oDef.name} sent to opponent's Stock!`, { cardId: oppSt.card.cardId });
+                pushLog(state, seat, 'BATTLE_RESULT', `Bomb! ${oDef.name} sent to opponent's Stock!`, {
+                  cardId: sourceCardId,
+                  targetCardId: oppSt.card.cardId,
+                  slot: sourceSlot,
+                  targetSeat: oppSeat,
+                  targetSlot: oppIdx,
+                  targetZone: 'stock',
+                  effectTitle: 'STOCK BOMB!',
+                  effectDetail: `${getCardDef(sourceCardId).name} blasts ${oDef.name} into ${opp.name}'s Stock!`,
+                });
               } else if (step.dest === 'bottomDeck') {
                 opp.stage[oppIdx] = null;
                 refreshHiddenUids(state, [oppSt.card]);
                 opp.deck.push(oppSt.card);
-                pushLog(state, seat, 'BATTLE_RESULT', `Bomb! ${oDef.name} sent to bottom of opponent's deck!`, { cardId: oppSt.card.cardId });
+                pushLog(state, seat, 'BATTLE_RESULT', `Bomb! ${oDef.name} sent to bottom of opponent's deck!`, {
+                  cardId: sourceCardId,
+                  targetCardId: oppSt.card.cardId,
+                  slot: sourceSlot,
+                  targetSeat: oppSeat,
+                  targetSlot: oppIdx,
+                  targetZone: 'deck',
+                  effectTitle: 'BOTTOM-DECK BOMB!',
+                  effectDetail: `${getCardDef(sourceCardId).name} blasts ${oDef.name} to the bottom of ${opp.name}'s Deck!`,
+                });
               } else {
                 oppSt.pose = 'REVERSE';
-                pushLog(state, seat, 'BATTLE_RESULT', `Level Bomb reverses ${oDef.name}!`, { cardId: oppSt.card.cardId });
+                pushLog(state, seat, 'BATTLE_RESULT', `Level Bomb reverses ${oDef.name}!`, {
+                  cardId: sourceCardId,
+                  targetCardId: oppSt.card.cardId,
+                  slot: sourceSlot,
+                  targetSeat: oppSeat,
+                  targetSlot: oppIdx,
+                  targetZone: 'stage',
+                  effectTitle: 'LEVEL BOMB!',
+                  effectDetail: `${getCardDef(sourceCardId).name} automatically Reverses ${oDef.name}!`,
+                });
                 triggerCardAutos(state, oppSeat, oppIdx, oppSt.card.cardId, 'onReversed');
               }
             }
@@ -859,7 +997,16 @@ export function executeEffectSteps(
           opp.waitingRoom.push(card);
           triggerCardAutos(state, oppSeat, null, card.cardId, 'onStageToWR');
         }
-        pushLog(state, seat, 'BATTLE_RESULT', `Anti-Early-Play removes ${getCardDef(card.cardId).name} to ${step.dest}!`, { cardId: card.cardId });
+        pushLog(state, seat, 'BATTLE_RESULT', `Anti-Early-Play removes ${getCardDef(card.cardId).name} to ${step.dest}!`, {
+          cardId: sourceCardId,
+          targetCardId: card.cardId,
+          slot: sourceSlot ?? undefined,
+          targetSeat: oppSeat,
+          targetSlot: t.slot,
+          targetZone: step.dest === 'memory' ? 'memory' : step.dest === 'stock' ? 'stock' : 'wr',
+          effectTitle: 'ANTI-EARLY-PLAY REMOVAL!',
+          effectDetail: `${getCardDef(sourceCardId).name} removes early-played ${getCardDef(card.cardId).name} to ${step.dest}!`,
+        });
         break;
       }
       case 'runnerMove': {
@@ -932,18 +1079,47 @@ export function executeEffectSteps(
       case 'noBackupThisBattle': {
         if (sourceSlot !== null && p.stage[sourceSlot]) {
           p.stage[sourceSlot]!.noBackupThisBattle = true;
+          const sName = getCardDef(sourceCardId).name;
+          pushLog(state, seat, 'AUTO_TRIGGER', `${sName} blocks Backup Counters for this battle!`, {
+            cardId: sourceCardId,
+            slot: sourceSlot,
+            targetSeat: oppSeat,
+            targetZone: 'hand',
+            effectTitle: 'ANTI-BACKUP LOCK!',
+            effectDetail: `${sName} prevents the opponent from playing Backup Counters this battle.`,
+          });
         }
         break;
       }
       case 'cannotReverseThisTurn': {
         if (sourceSlot !== null && p.stage[sourceSlot]) {
           p.stage[sourceSlot]!.cannotReverseUntilOppTurn = true;
+          const sName = getCardDef(sourceCardId).name;
+          pushLog(state, seat, 'AUTO_TRIGGER', `${sName} cannot be Reversed!`, {
+            cardId: sourceCardId,
+            slot: sourceSlot,
+            targetSeat: seat,
+            targetSlot: sourceSlot,
+            targetZone: 'stage',
+            effectTitle: 'CANNOT BE REVERSED!',
+            effectDetail: `${sName} gains reverse immunity!`,
+          });
         }
         break;
       }
       case 'grantOnCancelBurn': {
         if (sourceSlot !== null && p.stage[sourceSlot]) {
           p.stage[sourceSlot]!.onCancelBurn = { amount: step.amount, times: step.times ?? 1, used: false };
+          const sName = getCardDef(sourceCardId).name;
+          pushLog(state, seat, 'AUTO_TRIGGER', `${sName} arms On-Cancel Burn (${step.amount} dmg)!`, {
+            cardId: sourceCardId,
+            slot: sourceSlot,
+            targetSeat: oppSeat,
+            targetZone: 'clock',
+            amount: step.amount,
+            effectTitle: `ON-CANCEL BURN (${step.amount}) ARMED!`,
+            effectDetail: `If ${sName}'s damage is cancelled, deal ${step.amount} burn damage!`,
+          });
         }
         break;
       }
@@ -953,6 +1129,14 @@ export function executeEffectSteps(
           p.stage[sourceSlot] = null;
           refreshHiddenUids(state, [card]);
           p.hand.push(card);
+          pushLog(state, seat, 'AUTO_TRIGGER', `${getCardDef(card.cardId).name} returns to Hand!`, {
+            cardId: card.cardId,
+            slot: sourceSlot,
+            targetSeat: seat,
+            targetZone: 'hand',
+            effectTitle: 'RETURN TO HAND',
+            effectDetail: `${getCardDef(card.cardId).name} bounces itself safely back to Hand.`,
+          });
         }
         break;
       }
@@ -961,6 +1145,14 @@ export function executeEffectSteps(
           const card = p.stage[sourceSlot]!.card;
           p.stage[sourceSlot] = null;
           p.stock.push(card);
+          pushLog(state, seat, 'AUTO_TRIGGER', `${getCardDef(card.cardId).name} moves itself into Stock!`, {
+            cardId: card.cardId,
+            slot: sourceSlot,
+            targetSeat: seat,
+            targetZone: 'stock',
+            effectTitle: 'MOVED TO STOCK',
+            effectDetail: `${getCardDef(card.cardId).name} converts itself into +1 Stock.`,
+          });
         }
         break;
       }
@@ -969,6 +1161,14 @@ export function executeEffectSteps(
           const card = p.stage[sourceSlot]!.card;
           p.stage[sourceSlot] = null;
           p.memory.push(card);
+          pushLog(state, seat, 'AUTO_TRIGGER', `${getCardDef(card.cardId).name} moves to Memory (Deck Compression)!`, {
+            cardId: card.cardId,
+            slot: sourceSlot,
+            targetSeat: seat,
+            targetZone: 'memory',
+            effectTitle: 'SENT TO MEMORY!',
+            effectDetail: `${getCardDef(card.cardId).name} leaves the deck permanently in Memory.`,
+          });
         } else {
           // Move played Event from resolution (or WR fallback) to Memory
           const resIdx = p.resolution.findIndex(c => c.cardId === sourceCardId);
@@ -982,6 +1182,13 @@ export function executeEffectSteps(
               p.memory.push(ev);
             }
           }
+          pushLog(state, seat, 'AUTO_TRIGGER', `${getCardDef(sourceCardId).name} is placed into Memory!`, {
+            cardId: sourceCardId,
+            targetSeat: seat,
+            targetZone: 'memory',
+            effectTitle: 'EVENT TO MEMORY!',
+            effectDetail: `${getCardDef(sourceCardId).name} compresses into Memory after resolving.`,
+          });
         }
         break;
       }
@@ -992,6 +1199,14 @@ export function executeEffectSteps(
           refreshHiddenUids(state, [topClock]);
           p.hand.push(topClock);
           p.clock.push(handCard);
+          pushLog(state, seat, 'AUTO_TRIGGER', `${getCardDef(sourceCardId).name} swaps 1 card between Clock and Hand!`, {
+            cardId: sourceCardId,
+            slot: sourceSlot ?? undefined,
+            targetSeat: seat,
+            targetZone: 'clock',
+            effectTitle: 'CLOCK SWAP!',
+            effectDetail: `${getCardDef(sourceCardId).name} exchanged a Clock card with Hand.`,
+          });
         }
         break;
       }
@@ -999,11 +1214,26 @@ export function executeEffectSteps(
         const c = takeTopDeckCard(state, seat);
         if (c) {
           const d = getCardDef(c.cardId);
-          if (d.type !== 'Climax' && d.level >= 1) {
+          const hit = d.type !== 'Climax' && d.level >= 1;
+          if (hit) {
             p.stock.push(c);
           } else {
             p.deck.unshift(c);
           }
+          pushLog(
+            state,
+            seat,
+            'AUTO_TRIGGER',
+            `${getCardDef(sourceCardId).name} checks top of Deck (${d.name}): ${hit ? 'Lv 1+ — added to Stock!' : 'returned to top of Deck.'}`,
+            {
+              cardId: sourceCardId,
+              slot: sourceSlot ?? undefined,
+              targetSeat: seat,
+              targetZone: hit ? 'stock' : 'deck',
+              effectTitle: hit ? 'TOP CHECK HIT → +1 STOCK!' : 'TOP CHECK — KEPT ON DECK',
+              effectDetail: `Revealed ${d.name} (Lv ${d.level} ${d.type}).`,
+            }
+          );
           applyPendingRefreshPoints(state, seat);
         }
         break;
@@ -1014,6 +1244,15 @@ export function executeEffectSteps(
           refreshHiddenUids(state, ret);
           opp.deck.push(...ret);
           shuffleInPlace(opp.deck, state);
+          pushLog(state, seat, 'AUTO_TRIGGER', `${getCardDef(sourceCardId).name} shuffles ${ret.length} card(s) from ${opp.name}'s WR back into Deck!`, {
+            cardId: sourceCardId,
+            slot: sourceSlot ?? undefined,
+            targetSeat: oppSeat,
+            targetZone: 'deck',
+            amount: ret.length,
+            effectTitle: 'OPPONENT DECK DILUTION!',
+            effectDetail: `Shuffled ${ret.length} cards from ${opp.name}'s Waiting Room into Deck.`,
+          });
         }
         break;
       }
@@ -1135,11 +1374,44 @@ export function commitAutoAbility(
   if (ab.oncePerTurn && slot !== null && p.stage[slot]) {
     p.stage[slot]!.usedOncePerTurnIds.push(key);
   }
+  const def = getCardDef(cardId);
   if (ab.cxCombo) {
-    pushLog(state, seat, 'CX_COMBO', `CXCOMBO! ${getCardDef(cardId).name} triggers ${ab.label}!`, {
+    pushLog(state, seat, 'CX_COMBO', `CXCOMBO! ${def.name} triggers ${ab.label}!`, {
       cardId,
       slot: slot ?? undefined,
+      targetSeat: seat,
+      targetSlot: slot ?? undefined,
+      targetZone: 'climax',
+      effectTitle: 'CXCOMBO ACTIVATED!',
+      effectDetail: `${def.name} completes "${ab.cxCombo}" — ${ab.label}!`,
     });
+  } else {
+    const opensChoice = ab.steps.some(
+      s =>
+        s.kind === 'lookTopPick' ||
+        s.kind === 'searchDeck' ||
+        s.kind === 'salvage' ||
+        s.kind === 'buffTarget' ||
+        s.kind === 'bounceOpponent' ||
+        s.kind === 'standbySummon' ||
+        s.kind === 'millAndSalvageByLevel' ||
+        (s.kind === 'draw' && (s.thenDiscard ?? 0) > 0)
+    );
+    if (opensChoice || ab.steps.length > 1) {
+      const targetZone = ab.steps.some(s => s.kind === 'lookTopPick' || s.kind === 'searchDeck' || s.kind === 'draw')
+        ? 'deck'
+        : ab.steps.some(s => s.kind === 'salvage' || s.kind === 'standbySummon')
+        ? 'wr'
+        : 'stage';
+      pushLog(state, seat, 'AUTO_TRIGGER', `[AUTO] ${def.name} activates: ${ab.label}!`, {
+        cardId,
+        slot: slot ?? undefined,
+        targetSeat: seat,
+        targetZone,
+        effectTitle: `${def.name.split(',')[0]} — [AUTO] TRIGGERED!`,
+        effectDetail: `${def.name}: ${ab.label}`,
+      });
+    }
   }
 
   // Handle interactive hand-discard or hand-clock costs first if present

@@ -19,7 +19,7 @@ import type {
   StageSlotIndex,
 } from '../engine/types';
 import { getPlaymatUrl } from './artManifest';
-import { BattleFxLayer } from './BattleFxLayer';
+import { BattleFxLayer, type TargetPreview } from './BattleFxLayer';
 import { CardBack } from './CardBack';
 import { CardFace, type ZoomRequest } from './CardFace';
 import { PendingModal, PileViewerModal } from './PendingModal';
@@ -102,6 +102,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
   const [pileViewer, setPileViewer] = useState<PileViewTarget>(null);
   const [swapFrom, setSwapFrom] = useState<StageSlotIndex | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [targetPreview, setTargetPreview] = useState<TargetPreview | null>(null);
+  const [fxActive, setFxActive] = useState(false);
   const dragRef = useRef<DragState | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
   const handTrayRef = useRef<HTMLElement | null>(null);
@@ -160,10 +162,11 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  // Reset swap highlight on phase/turn change
+  // Reset swap highlight & hover target preview on phase/turn change
   useEffect(() => {
     setSwapFrom(null);
-  }, [gameView.phase, gameView.turn]);
+    setTargetPreview(null);
+  }, [gameView.phase, gameView.turn, gameView.actionCount]);
 
   // Compute playable status for each hand card
   const handLegality = useMemo(() => {
@@ -372,6 +375,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       <div
         className={`wf-gauge-panel wf-gauge-${p.side.toLowerCase()} ${nearLevelUp ? 'is-danger-clock' : ''} ${clockDropHighlight ? 'is-drop-ready' : ''} ${clockTutBeacon ? 'wf-tut-beacon' : ''}`}
         data-drop-zone={seatIdx === 0 ? 'clock' : undefined}
+        data-fx-anchor={`clock-${seatIdx}`}
         onClick={() =>
           setPileViewer({
             title: `${p.name}'s Clock & Level`,
@@ -462,7 +466,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
 
         {/* Opponent Arched Dual-Stage SVG Card Backs (Rule 30 & Gundam Forge M8) */}
-        <div className="wf-opp-hand-strip" aria-label={`Opponent hand: ${opp.handCount} cards`}>
+        <div className="wf-opp-hand-strip" data-fx-anchor="hand-1" aria-label={`Opponent hand: ${opp.handCount} cards`}>
           <span className="wf-opp-hand-kicker">OPP HAND</span>
           <div className="wf-opp-backs-row">
             {opp.hand.map((c, idx) => (
@@ -494,7 +498,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         <aside className="wf-col-left">
           {renderLevelClockTrack(opp, 1)}
 
-          <div className={`wf-climax-box wf-opp-climax ${opp.climax ? 'has-climax' : ''}`}>
+          <div className={`wf-climax-box wf-opp-climax ${opp.climax ? 'has-climax' : ''}`} data-fx-anchor="climax-1">
             <span className="wf-zone-tag">Opp Climax</span>
             {opp.climax ? (
               <CardFace cardId={opp.climax.cardId} size="xs" onZoomStart={onZoomStart} onZoomEnd={onZoomEnd} />
@@ -506,6 +510,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
           <div
             className={`wf-climax-box wf-my-climax ${me.climax ? 'has-climax' : ''} ${drag?.active && gameView.phase === 'CLIMAX' && activeDragDef?.type === 'Climax' ? 'is-drop-ready' : ''} ${tutHighlight === 'climax' ? 'wf-tut-beacon' : ''}`}
             data-drop-zone="climax"
+            data-fx-anchor="climax-0"
           >
             <span className="wf-zone-tag">Your Climax</span>
             {me.climax ? (
@@ -525,7 +530,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             {oppBackOrder.map(slotIdx => {
               const st = opp.stage[slotIdx];
               return (
-                <div key={`opp-b-${slotIdx}`} className={`wf-stage-slot wf-slot-back wf-slot-opp ${st ? 'is-occupied' : ''}`}>
+                <div key={`opp-b-${slotIdx}`} data-fx-anchor={`stage-1-${slotIdx}`} className={`wf-stage-slot wf-slot-back wf-slot-opp ${st ? 'is-occupied' : ''}`}>
                   {st ? (
                     <CardFace
                       cardId={st.card.cardId}
@@ -553,7 +558,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               const st = opp.stage[slotIdx];
               const isTarget = gameView.combat && gameView.combat.attackerSeat === 0 && opposingCenterSlot(gameView.combat.attackerSlot) === slotIdx;
               return (
-                <div key={`opp-c-${slotIdx}`} className={`wf-stage-slot wf-slot-center wf-slot-opp ${st ? 'is-occupied' : ''} ${isTarget ? 'is-combat-target' : ''}`}>
+                <div key={`opp-c-${slotIdx}`} data-fx-anchor={`stage-1-${slotIdx}`} className={`wf-stage-slot wf-slot-center wf-slot-opp ${st ? 'is-occupied' : ''} ${isTarget ? 'is-combat-target' : ''}`}>
                   {st ? (
                     <CardFace
                       cardId={st.card.cardId}
@@ -608,6 +613,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <div
                   key={`my-c-${slotIdx}`}
                   data-drop-zone={`stage-${slotIdx}`}
+                  data-fx-anchor={`stage-0-${slotIdx}`}
                   className={[
                     'wf-stage-slot',
                     'wf-slot-center',
@@ -650,7 +656,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                             <button
                               type="button"
                               className={`wf-act-pill wf-act-direct ${tutHighlight === 'attack' ? 'wf-tut-beacon' : ''}`}
-                              onClick={() => onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'DIRECT' })}
+                              onMouseEnter={() =>
+                                setTargetPreview({
+                                  sourceAnchor: `stage-0-${slotIdx}`,
+                                  targetAnchor: 'clock-1',
+                                  label: 'DIRECT (+1 SOUL)',
+                                  tone: 'gold',
+                                })
+                              }
+                              onMouseLeave={() => setTargetPreview(null)}
+                              onClick={() => {
+                                setTargetPreview(null);
+                                onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'DIRECT' });
+                              }}
                             >
                               Direct (+1S)
                             </button>
@@ -659,7 +677,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                             <button
                               type="button"
                               className={`wf-act-pill wf-act-frontal ${tutHighlight === 'attack' ? 'wf-tut-beacon' : ''}`}
-                              onClick={() => onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'FRONTAL' })}
+                              onMouseEnter={() =>
+                                setTargetPreview({
+                                  sourceAnchor: `stage-0-${slotIdx}`,
+                                  targetAnchor: `stage-1-${opposingCenterSlot(slotIdx)}`,
+                                  label: 'FRONTAL CLASH',
+                                  tone: 'crimson',
+                                })
+                              }
+                              onMouseLeave={() => setTargetPreview(null)}
+                              onClick={() => {
+                                setTargetPreview(null);
+                                onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'FRONTAL' });
+                              }}
                             >
                               Frontal
                             </button>
@@ -668,7 +698,19 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                             <button
                               type="button"
                               className="wf-act-pill wf-act-side"
-                              onClick={() => onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'SIDE' })}
+                              onMouseEnter={() =>
+                                setTargetPreview({
+                                  sourceAnchor: `stage-0-${slotIdx}`,
+                                  targetAnchor: `stage-1-${opposingCenterSlot(slotIdx)}`,
+                                  label: 'SIDE ATTACK (NO BATTLE)',
+                                  tone: 'cyan',
+                                })
+                              }
+                              onMouseLeave={() => setTargetPreview(null)}
+                              onClick={() => {
+                                setTargetPreview(null);
+                                onAction({ type: 'DECLARE_ATTACK', seat: 0, slot: slotIdx, attackType: 'SIDE' });
+                              }}
                             >
                               Side
                             </button>
@@ -719,6 +761,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
                 <div
                   key={`my-b-${slotIdx}`}
                   data-drop-zone={`stage-${slotIdx}`}
+                  data-fx-anchor={`stage-0-${slotIdx}`}
                   className={[
                     'wf-stage-slot',
                     'wf-slot-back',
@@ -789,6 +832,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <button
               type="button"
               className="wf-pile-tile"
+              data-fx-anchor="deck-1"
               onClick={() =>
                 onShowToast(`Opponent Deck: ${opp.deckCount} cards remaining (draw order hidden).`)
               }
@@ -799,6 +843,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <button
               type="button"
               className="wf-pile-tile"
+              data-fx-anchor="wr-1"
               onClick={() =>
                 setPileViewer({
                   title: `${opp.name}'s Waiting Room`,
@@ -813,6 +858,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <button
               type="button"
               className="wf-pile-tile"
+              data-fx-anchor="stock-1"
               onClick={() => onShowToast(`Opponent Stock: ${opp.stockCount} cards.`)}
             >
               <span className="wf-pile-label">Opp Stock</span>
@@ -822,6 +868,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
               <button
                 type="button"
                 className="wf-pile-tile"
+                data-fx-anchor="memory-1"
                 onClick={() =>
                   setPileViewer({
                     title: `${opp.name}'s Memory`,
@@ -852,6 +899,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <button
               type="button"
               className="wf-pile-tile wf-pile-gold"
+              data-fx-anchor="deck-0"
               onClick={() =>
                 setPileViewer({
                   title: 'Your Deck (Sorted)',
@@ -866,6 +914,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <button
               type="button"
               className="wf-pile-tile"
+              data-fx-anchor="wr-0"
               onClick={() =>
                 setPileViewer({
                   title: 'Your Waiting Room',
@@ -880,6 +929,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <button
               type="button"
               className="wf-pile-tile wf-pile-stock"
+              data-fx-anchor="stock-0"
               onClick={() =>
                 setPileViewer({
                   title: 'Your Stock',
@@ -894,6 +944,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
             <button
               type="button"
               className="wf-pile-tile"
+              data-fx-anchor="memory-0"
               onClick={() =>
                 setPileViewer({
                   title: 'Your Memory',
@@ -910,7 +961,7 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
       </main>
 
       {/* BOTTOM TRAY: Centered Fanned Hand with ResizeObserver Positive Separation (Rule 30/31 & Gundam Forge M8) */}
-      <footer className="wf-hand-tray" data-hand-tray="true" ref={handTrayRef}>
+      <footer className="wf-hand-tray" data-hand-tray="true" data-fx-anchor="hand-0" ref={handTrayRef}>
         {(() => {
           const count = me.hand.length;
           const approxCardW = handTrayWidth < 600 ? 70 : handTrayWidth < 920 ? 76 : 86;
@@ -981,8 +1032,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       )}
 
-      {/* Log-Driven Kinetic FX Layer & Pulsating Card Spotlight (Rule 34 & Gundam Forge M8) */}
-      <BattleFxLayer log={gameView.log} fastMode={fastMode} onSpotlightChange={onSpotlightChange} />
+      {/* Log-Driven Kinetic FX Layer, Sequential Effect Callouts & SVG Targeting Arrows (Rules 34 & 40) */}
+      <BattleFxLayer
+        log={gameView.log}
+        fastMode={fastMode}
+        preview={targetPreview}
+        onSpotlightChange={onSpotlightChange}
+        onActiveChange={setFxActive}
+      />
 
       {/* Sliding Log Drawer with Interactive Card Zoom Links (Rule 30 & Gundam Forge M8) */}
       <aside className={`wf-log-drawer ${logOpen ? 'is-open' : ''}`}>
@@ -1054,8 +1111,8 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         </div>
       </aside>
 
-      {/* Guided Interactive Tutorial Coach */}
-      {tutorialScenario && tutorialLesson && (
+      {/* Guided Interactive Tutorial Coach (steps aside cleanly during active FX callouts) */}
+      {tutorialScenario && tutorialLesson && !fxActive && (
         <TutorialCoach
           scenario={tutorialScenario}
           lesson={tutorialLesson}
@@ -1065,13 +1122,14 @@ export const BattleArena: React.FC<BattleArenaProps> = ({
         />
       )}
 
-      {/* Pending Interactive Picker Modal (Rule 33) */}
-      {gameView.pending && gameView.pending.seat === 0 && (
+      {/* Pending Interactive Picker Modal (Rule 33 — waits cleanly for triggering effect callout to finish or skip) */}
+      {gameView.pending && gameView.pending.seat === 0 && (!fxActive || gameView.pending.kind === 'MULLIGAN') && (
         <PendingModal
           pending={gameView.pending}
           onSubmit={choiceIds => onAction({ type: 'SUBMIT_PENDING', seat: 0, choiceIds })}
           onZoomStart={onZoomStart}
           onZoomEnd={onZoomEnd}
+          onTargetPreview={setTargetPreview}
         />
       )}
 

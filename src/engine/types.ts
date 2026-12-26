@@ -311,6 +311,7 @@ export type LogEventKind =
   | 'PLAY_EVENT'
   | 'PLAY_CLIMAX'
   | 'CX_COMBO'
+  | 'AUTO_TRIGGER'
   | 'ACT_ABILITY'
   | 'BRAINSTORM'
   | 'ATTACK_DECLARE'
@@ -329,6 +330,8 @@ export type LogEventKind =
   | 'BUFF'
   | 'WIN';
 
+export type FxZoneKind = 'stage' | 'clock' | 'deck' | 'wr' | 'stock' | 'memory' | 'hand' | 'climax';
+
 export interface LogEntry {
   seq: number;
   turn: number;
@@ -338,7 +341,11 @@ export interface LogEntry {
   cardId?: string;
   targetCardId?: string;
   slot?: StageSlotIndex;
+  targetSeat?: Seat;
   targetSlot?: StageSlotIndex;
+  targetZone?: FxZoneKind;
+  effectTitle?: string;
+  effectDetail?: string;
   amount?: number;
   triggerIcons?: TriggerIcon[];
   attackType?: AttackType;

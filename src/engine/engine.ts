@@ -304,7 +304,19 @@ function continueTriggerStep(state: GameState): void {
     seat,
     'TRIGGER_REVEAL',
     `Trigger Check: ${def.name}${triggers.length > 0 ? ` [${triggers.join(' + ')}]` : ''}`,
-    { cardId: card.cardId, triggerIcons: triggers }
+    {
+      cardId: card.cardId,
+      slot: combat.attackerSlot,
+      targetSeat: seat,
+      targetSlot: combat.attackerSlot,
+      targetZone: triggers.includes('SOUL') ? 'stage' : 'stock',
+      triggerIcons: triggers,
+      effectTitle: triggers.length > 0 ? `TRIGGER: ${triggers.join(' + ')}!` : 'TRIGGER CHECK',
+      effectDetail:
+        triggers.length > 0
+          ? `${def.name} reveals ${triggers.join(' + ')}!${triggers.includes('SOUL') ? ' (+1 Soul to attacker!)' : ''}`
+          : `${def.name} revealed and placed into Stock.`,
+    }
   );
 
   let movedToHandByTreasure = false;
@@ -506,7 +518,11 @@ function beginBattleStep(state: GameState): void {
           cardId: atkSt.card.cardId,
           targetCardId: defSt.card.cardId,
           slot: atkSlotIdx,
+          targetSeat: defSeat,
           targetSlot: defSlotIdx,
+          targetZone: 'stage',
+          effectTitle: 'OPPONENT REVERSED!',
+          effectDetail: `${atkName} (${atkP}) overpowers ${defName} (${defP})!`,
         });
       } else if (defP > atkP) {
         if (!atkSt.cannotReverseUntilOppTurn) {
@@ -517,7 +533,11 @@ function beginBattleStep(state: GameState): void {
           cardId: defSt.card.cardId,
           targetCardId: atkSt.card.cardId,
           slot: defSlotIdx,
+          targetSeat: atkSeat,
           targetSlot: atkSlotIdx,
+          targetZone: 'stage',
+          effectTitle: 'DEFENDER WINS BATTLE!',
+          effectDetail: `${defName} (${defP}) holds the line and Reverses ${atkName} (${atkP})!`,
         });
       } else {
         if (!atkSt.cannotReverseUntilOppTurn) {
@@ -532,7 +552,11 @@ function beginBattleStep(state: GameState): void {
           cardId: atkSt.card.cardId,
           targetCardId: defSt.card.cardId,
           slot: atkSlotIdx,
+          targetSeat: defSeat,
           targetSlot: defSlotIdx,
+          targetZone: 'stage',
+          effectTitle: 'MUTUAL REVERSE!',
+          effectDetail: `Power tie (${atkP} vs ${defP}) — both characters are Reversed!`,
         });
       }
 
@@ -867,10 +891,18 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
           if (d.untilOppTurnEnd) st.tempPowerOppTurn += d.power;
           else st.tempPower += d.power;
           if (d.soul) st.tempSoul += d.soul;
-          pushLog(state, seat, 'BUFF', `${getCardDef(st.card.cardId).name} gets ${d.power >= 0 ? '+' : ''}${d.power} power${d.soul ? ` & +${d.soul} soul` : ''}.`, {
-            cardId: st.card.cardId,
-            slot: cand.slot,
+          const sName = getCardDef(d.sourceCardId).name;
+          const tName = getCardDef(st.card.cardId).name;
+          pushLog(state, seat, 'BUFF', `${tName} gets ${d.power >= 0 ? '+' : ''}${d.power} power${d.soul ? ` & +${d.soul} soul` : ''}.`, {
+            cardId: d.sourceCardId,
+            targetCardId: st.card.cardId,
+            slot: d.sourceSlot ?? undefined,
+            targetSeat: d.targetSeat,
+            targetSlot: cand.slot,
+            targetZone: 'stage',
             amount: d.power,
+            effectTitle: `${d.power >= 0 ? 'BUFF' : 'DEBUFF'} ${d.power >= 0 ? '+' : ''}${d.power}${d.soul ? ` / +${d.soul}S` : ''}`,
+            effectDetail: `${sName} targets ${tName} for ${d.power >= 0 ? '+' : ''}${d.power} Power${d.soul ? ` & +${d.soul} Soul` : ''}!`,
           });
           checkZeroPowerRuleAction(state);
         }
@@ -891,8 +923,14 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
           refreshHiddenUids(state, [card]);
           opp.hand.push(card);
           pushLog(state, seat, 'BATTLE_RESULT', `Wind Bounce! ${getCardDef(card.cardId).name} returns to ${opp.name}'s hand!`, {
-            cardId: card.cardId,
-            slot: cand.slot,
+            cardId: d.sourceCardId,
+            targetCardId: card.cardId,
+            slot: d.sourceSlot ?? undefined,
+            targetSeat: oppSeat,
+            targetSlot: cand.slot,
+            targetZone: 'stage',
+            effectTitle: 'WIND BOUNCE TO HAND!',
+            effectDetail: `${getCardDef(card.cardId).name} is bounced back to ${opp.name}'s Hand!`,
           });
         }
       }
@@ -956,7 +994,16 @@ function handlePendingSubmission(state: GameState, seat: Seat, choiceIds: string
             d.defSeat,
             'BACKUP_COUNTER',
             `BACKUP COUNTER! ${def.name} gives +${def.isBackup!.power} power!`,
-            { cardId: card.cardId, slot: d.defSlot, amount: def.isBackup!.power }
+            {
+              cardId: card.cardId,
+              targetCardId: targetSt?.card.cardId,
+              targetSeat: d.defSeat,
+              targetSlot: d.defSlot,
+              targetZone: 'stage',
+              amount: def.isBackup!.power,
+              effectTitle: `BACKUP COUNTER +${def.isBackup!.power}!`,
+              effectDetail: `${def.name} boosts ${targetSt ? getCardDef(targetSt.card.cardId).name : 'defender'} by +${def.isBackup!.power} Power!`,
+            }
           );
           triggerCardAutos(state, d.defSeat, null, card.cardId, 'onBackupUsed');
         }
@@ -1318,9 +1365,24 @@ export function apply(prevState: GameState, action: GameAction): ApplyResult {
         `${def.name} declares ${action.attackType} ATTACK!`,
         {
           cardId: st.card.cardId,
+          targetCardId: oppFacing?.card.cardId,
           slot: action.slot,
+          targetSeat: oppSeat,
           targetSlot: opposingCenterSlot(action.slot),
+          targetZone: action.attackType === 'DIRECT' ? 'clock' : 'stage',
           attackType: action.attackType,
+          effectTitle:
+            action.attackType === 'DIRECT'
+              ? 'DIRECT ATTACK (+1 SOUL)!'
+              : action.attackType === 'SIDE'
+              ? 'SIDE ATTACK!'
+              : 'FRONTAL ATTACK!',
+          effectDetail:
+            action.attackType === 'DIRECT'
+              ? `${def.name} strikes open lane directly for +1 bonus Soul!`
+              : oppFacing
+              ? `${def.name} clashes with ${getCardDef(oppFacing.card.cardId).name}!`
+              : `${def.name} declares ${action.attackType} attack!`,
         }
       );
 
@@ -1374,7 +1436,15 @@ function executeActBody(state: GameState, seat: Seat, slot: StageSlotIndex, actI
       seat,
       'BRAINSTORM',
       `Brainstorm (${def.name}): flipped ${flipped.length}, hit ${cxHits} Climax${cxHits === 1 ? '' : 'es'}!`,
-      { cardId, slot, amount: cxHits }
+      {
+        cardId,
+        slot,
+        targetSeat: seat,
+        targetZone: 'deck',
+        amount: cxHits,
+        effectTitle: `BRAINSTORM — ${cxHits} CLIMAX HIT${cxHits === 1 ? '' : 'S'}!`,
+        effectDetail: `${def.name} flipped top ${flipped.length} of Deck${cxHits > 0 ? ` — ${act.brainstormReward ?? 'salvage'} ${cxHits}!` : ' (0 hits).'}`,
+      }
     );
     if (cxHits > 0 && state.winner === null) {
       const reward = act.brainstormReward ?? 'salvage';
@@ -1388,6 +1458,10 @@ function executeActBody(state: GameState, seat: Seat, slot: StageSlotIndex, actI
     pushLog(state, seat, 'ACT_ABILITY', `${def.name} activates ${act.label}!`, {
       cardId,
       slot,
+      targetSeat: seat,
+      targetZone: 'stage',
+      effectTitle: `${def.name.split(',')[0]} — [ACT] ABILITY!`,
+      effectDetail: `${def.name} activates: ${act.label}`,
     });
     if (act.steps) {
       executeEffectSteps(state, seat, st ? slot : null, cardId, act.steps, 0);

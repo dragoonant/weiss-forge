@@ -255,4 +255,72 @@ test.describe('Weiss Forge Real-Browser Verification', () => {
     }
     expect(errors).toEqual([]);
   });
+
+  test('Rule 40: Effect announcements, SVG target arrows & click-anywhere skip work cleanly', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', e => errors.push(String(e)));
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/');
+    await page.getByText('Tutorial Dojo').click();
+    // Lesson 5 (index 4): Climax & CXCOMBO — starts in Climax Phase with Climax in hand & CXCOMBO char on stage
+    await page.locator('.wf-dojo-card').nth(4).click();
+    await expect(page.locator('.wf-arena')).toBeVisible();
+
+    // Drag the Climax card from hand onto the Climax Area
+    const handCard = page.locator('.wf-hand-fan .wf-card').first();
+    const cxBox = page.locator('.wf-my-climax');
+    const hb = await handCard.boundingBox();
+    const cb = await cxBox.boundingBox();
+    expect(hb && cb).toBeTruthy();
+    await page.mouse.move(hb!.x + hb!.width / 2, hb!.y + hb!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(cb!.x + cb!.width / 2, cb!.y + cb!.height / 2, { steps: 10 });
+    await page.mouse.up();
+
+    // Climax effect announcement + SVG targeting arrow + pulsing target reticle appear!
+    const fxLayer = page.locator('.wf-fx-layer.is-click-to-skip');
+    await expect(fxLayer).toBeVisible({ timeout: 3000 });
+    await expect(page.locator('.wf-fx-banner')).toContainText(/CLIMAX/i);
+    await expect(page.locator('.wf-fx-arrow-line')).toBeVisible();
+    await expect(page.locator('.wf-fx-target-reticle')).toBeVisible();
+    await page.waitForTimeout(240);
+    await page.screenshot({ path: path.join(OUT_DIR, 'fx-climax-arrow.png') });
+
+    // Click ANYWHERE on empty screen area (top-left corner) to skip the announcement immediately
+    await page.mouse.click(40, 260);
+    await expect(page.locator('.wf-fx-banner')).toHaveCount(0, { timeout: 2000 });
+
+    // Hovering an Attack button shows live SVG targeting arrow preview BEFORE clicking!
+    const atkBtn = page.locator('.wf-act-pill').first();
+    await expect(atkBtn).toBeVisible();
+    await atkBtn.hover();
+    await expect(page.locator('.wf-fx-targeting.is-preview .wf-fx-arrow-line')).toBeVisible();
+    await expect(page.locator('.wf-fx-targeting.is-preview .wf-fx-target-reticle')).toBeVisible();
+    await page.screenshot({ path: path.join(OUT_DIR, 'fx-attack-preview.png') });
+
+    // Clicking Attack triggers sequential ATTACK -> CXCOMBO announcements BEFORE opening the picker modal!
+    await atkBtn.click();
+    await expect(page.locator('.wf-fx-banner')).toBeVisible({ timeout: 3000 });
+    await expect(page.locator('.wf-modal-backdrop')).toHaveCount(0);
+    await page.waitForTimeout(240);
+    await page.screenshot({ path: path.join(OUT_DIR, 'fx-attack-step1.png') });
+
+    // Click anywhere to advance from ATTACK to CXCOMBO COMPLETED!
+    await page.mouse.click(40, 260);
+    await expect(page.locator('.wf-fx-banner')).toContainText(/CXCOMBO/i, { timeout: 2000 });
+    await page.waitForTimeout(240);
+    await page.screenshot({ path: path.join(OUT_DIR, 'fx-attack-cxcombo.png') });
+
+    // Click anywhere to finish queued effect callouts -> PendingModal opens cleanly!
+    for (let i = 0; i < 6; i++) {
+      if ((await page.locator('.wf-fx-layer.is-click-to-skip').count()) === 0) break;
+      await page.mouse.click(40, 260);
+      await page.waitForTimeout(80);
+    }
+    await expect(page.locator('.wf-fx-layer.is-click-to-skip')).toHaveCount(0);
+    await expect(page.locator('.wf-pending-panel')).toBeVisible({ timeout: 3000 });
+    expect(errors).toEqual([]);
+  });
 });
