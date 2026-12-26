@@ -25,51 +25,60 @@ type BoardZoneKey =
   | 'memory'
   | 'phase';
 
-const BOARD_ZONES: Record<BoardZoneKey, { label: string; where: string; desc: string }> = {
+const BOARD_ZONES: Record<BoardZoneKey, { label: string; where: string; analogy: string; desc: string }> = {
   center: {
     label: 'Center Stage (3 Front Slots)',
     where: 'Center Row (Front)',
-    desc: 'Your frontline attackers and defenders. Each slot faces the opponent’s opposing Center slot across the divider (empty opposite slot = Direct Attack +1 Soul!).',
+    analogy: 'Like your Active fighters on the frontline',
+    desc: 'Up to 3 Characters fight here. Each slot lines up directly across from 1 opponent slot — if the slot across from you is empty, you get a Direct Attack (+1 bonus Soul damage!).',
   },
   back: {
     label: 'Back Stage (2 Rear Slots)',
     where: 'Center Row (Rear)',
-    desc: 'Safe support bench — opponents CANNOT attack your Back Stage! Put Assist buffers and Brainstorm characters here so they stay safe all game.',
+    analogy: 'Like a safe Support Bench',
+    desc: 'Opponents CANNOT attack your Back Stage directly. Put utility characters here — like Assist cards (+500 Power to front fighters) or Brainstorm cards — so they stay alive all game.',
   },
   climax: {
     label: 'Climax Area',
     where: 'Left Column (Middle)',
-    desc: 'Play 1 widescreen Climax here during Climax Phase for team-wide +Power/+Soul and CXCOMBO activation. Moves to Waiting Room at End Phase.',
+    analogy: 'Like a 1-turn Stadium / Ultimate Spell slot',
+    desc: 'Drop 1 widescreen Climax card here during Climax Phase (always Cost 0!) to boost your whole front row (+1000 Power / +1 Soul) and activate matching CXCOMBO effects. Leaves to Waiting Room at End Phase.',
   },
   'clock-level': {
-    label: 'Level & Clock Gauges (Health & Colors)',
+    label: 'Level & Clock Gauges (Your Health Bar)',
     where: 'Bottom-Left (Yours) / Top-Left (Opponent)',
-    desc: 'Your life tracker! Damage goes into Clock (0–6). At 7 Clock you Level Up: pick 1 of the 7 cards for your Level Zone (unlocks higher Levels & Colors). Level 4 loses!',
+    analogy: 'Like Prize Cards in reverse — taking damage makes you stronger until Level 4 loses!',
+    desc: 'Incoming damage flips cards from your Deck into Clock (0–6). At 7 Clock you LEVEL UP: pick 1 of those 7 cards to lock into your Level Zone (the other 6 go to Waiting Room). Your Level unlocks higher-Level cards & Colors — reaching Level 4 loses the match!',
   },
   deck: {
-    label: 'Deck (Draw & Damage Pile)',
-    where: 'Right Column (Bottom-Left Tile)',
-    desc: 'Your 50-card pile. Every draw, Trigger Check, and incoming damage flips from here. Hitting 0 cards triggers an instant Deck Refresh + 1 uncancelable Refresh Penalty.',
+    label: 'Deck (Draw & Life Pile)',
+    where: 'Right Column (Top-Left Pile)',
+    analogy: 'Your 50-card library — doubles as your health buffer',
+    desc: 'Every draw, Trigger Check, and incoming damage flips cards from here. When your Deck hits 0 cards, your entire Waiting Room immediately shuffles back into a fresh Deck (putting your Climaxes back in!) and you take 1 uncancelable Refresh Penalty.',
   },
   wr: {
     label: 'Waiting Room (Discard Pile)',
-    where: 'Right Column (Bottom-Right Tile)',
-    desc: 'Your discard pile — click it anytime to inspect! Shuffles back into a fresh Deck on Refresh, and powers Gate/Comeback salvages and Brainstorms.',
+    where: 'Right Column (Top-Right Pile)',
+    analogy: 'Think of it as your Discard Pile / Graveyard — and it recycles!',
+    desc: 'Spent Events, finished Climaxes, defeated Characters, discarded hand cards, and spent Stock all go here. Click it anytime to view! Many abilities salvage cards back out of Waiting Room, and when your Deck empties, your whole Waiting Room shuffles back into a new Deck.',
   },
   stock: {
-    label: 'Stock (Your Mana / Currency)',
-    where: 'Right Column (Purple Tile)',
-    desc: 'Paid to summon Cost 1+ Characters, Events, Brainstorms, Backups, and 3-Stock Encore. Built automatically every time you attack (your Trigger Check card goes here!).',
+    label: 'Stock (Your Mana / Energy Pile)',
+    where: 'Right Column (Purple Pile)',
+    analogy: 'Think of each card in Stock as 1 Energy / 1 Mana to spend!',
+    desc: 'Weiß Schwarz has no separate Energy or Land cards. Instead, EVERY time you attack, the top card of your Deck flips for a Trigger Check and then slides face-down into Stock. To play a Cost 2 card (like Lv 3 Suisei) or a 1-Cost Brainstorm/Backup, you simply move that many cards from Stock into your Waiting Room!',
   },
   memory: {
-    label: 'Memory (Exile / Compression)',
-    where: 'Right Column (Far Bottom-Right)',
-    desc: 'Cards sent to Memory stay out of the Deck/Waiting Room cycle for the rest of the game — shrinking non-Climaxes so your Deck cancels damage more often!',
+    label: 'Memory (Exile / Lost Zone)',
+    where: 'Right Column (Bottom-Right Pile)',
+    analogy: 'Think of it as Exile / Removed From Play — permanently out of your Deck cycle!',
+    desc: 'Only special abilities send cards here, and they stay out of the game even when your Deck refreshes. Why is that good? Removing non-Climax cards shrinks your deck (say 45 cards instead of 50) while keeping all 8 Climaxes inside — raising your odds of flipping a Climax Cancel!',
   },
   phase: {
     label: 'Phase Stepper & Metallic Phase Orb',
     where: 'Center Divider & Far Right Button',
-    desc: 'Tracks your turn: CLOCK → MAIN → CLIMAX → ATTACK → END. Click the Phase Orb on the right to advance (it glows emerald green when no actions remain in the current phase).',
+    analogy: 'Your turn tracker & "Next Phase" button',
+    desc: 'Tracks your turn order: CLOCK → MAIN → CLIMAX → ATTACK → END. Click the Phase Orb on the right to move forward — it glows emerald green whenever no playable actions remain in the current phase.',
   },
 };
 
@@ -505,6 +514,7 @@ export const CardAnatomyLesson: React.FC<CardAnatomyLessonProps> = ({
                 <div className="wf-explain-box wf-box-gold wf-board-active-box">
                   <span className="wf-board-where">{BOARD_ZONES[activeZone].where}</span>
                   <h4>{BOARD_ZONES[activeZone].label}</h4>
+                  <div className="wf-board-analogy">{BOARD_ZONES[activeZone].analogy}</div>
                   <p>{BOARD_ZONES[activeZone].desc}</p>
                 </div>
 

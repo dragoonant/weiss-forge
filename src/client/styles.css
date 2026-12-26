@@ -3184,7 +3184,14 @@ button {
 }
 
 .wf-board-active-box {
-  min-height: 112px;
+  min-height: 132px;
+}
+
+.wf-board-analogy {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fde68a;
+  margin-bottom: 5px;
 }
 
 .wf-board-quick-pills {
